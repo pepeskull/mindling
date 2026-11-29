@@ -3,9 +3,8 @@
 const {createHash,createHmac,createPrivateKey,createPublicKey,hkdfSync,timingSafeEqual}=require('node:crypto');
 const {failure}=require('./store.cjs');
 
-// Set to the approved public commitment in the production release. This
-// checkout intentionally has no production commitment.
-const ROOT_COMMITMENT=null;
+// Public commitment to the permanent production ENCRYPTION_KEY.v1 root.
+const ROOT_COMMITMENT='96a88a9a59d1b6cde9fd47c1b745d307f6b9e88e89a5fe34be30fb683a11e13b';
 const DOMAIN='play-mindling/mainnet/payment/v1';
 const ED25519_PKCS8=Buffer.from('302e020100300506032b657004220420','hex');
 const rootCommitment=key=>createHash('sha256').update(DOMAIN+'/root\0').update(key).digest('hex');
