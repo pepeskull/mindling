@@ -46,10 +46,9 @@ def run(browser, width):
     payment_live = True
     checked = 0
     verified_receipt = None
-    account_prepared = False
 
     def route_request(route):
-        nonlocal checked, verified_receipt, account_prepared
+        nonlocal checked, verified_receipt
         url = urlparse(route.request.url)
         if url.hostname != 'mindling.test':
             raise AssertionError(route.request.url)
@@ -75,9 +74,6 @@ def run(browser, width):
                     assert body['id'] == SESSION
                 else:
                     assert body['address'] == ADDRESS
-                    if not account_prepared:
-                        account_prepared = True
-                        return route.fulfill(status=409, json={'error': {'code': 'PAYMENT_ACCOUNT_PENDING'}})
                 return route.fulfill(json={'session': {'id': SESSION, 'cluster': 'mainnet',
                     'address': ADDRESS, 'mint': MINT, 'units': UNITS, 'decimals': 6,
                     'expiresAt': now()+600000, 'reference': ADDRESS, 'payable': not body['recoverOnly']}})
@@ -193,9 +189,6 @@ def run(browser, width):
     button.click()
     dialog=page.get_by_role('dialog', name='Energy Top-up')
     expect(dialog.get_by_text('$1.99',exact=True)).to_be_visible()
-    expect(dialog.get_by_role('status')).to_have_text('The MIND token account is being prepared. Try again once it finalizes.')
-    expect(dialog.locator('[data-qr] svg')).to_have_count(0)
-    dialog.get_by_role('button', name='Try again').click()
     expect(dialog.get_by_text(f'{AMOUNT} MIND')).to_be_visible()
     expect(dialog.locator('[data-address]')).to_have_value(ADDRESS)
     expect(dialog.get_by_text('Sponsored network fee')).to_have_count(0)
@@ -208,10 +201,10 @@ def run(browser, width):
       parsed.innerHTML=expected.createSvgTag({cellSize:3,margin:12,scalable:true});
       return document.querySelector('[data-qr] svg').isEqualNode(parsed.content.firstChild);
     }""", transfer_uri)
-    assert seen[marker:]==['payment-open','payment-open'], seen[marker:]
+    assert seen[marker:]==['payment-open'], seen[marker:]
     initial=dialog.locator('[data-time]').text_content()
     expect(dialog.locator('[data-time]')).not_to_have_text(initial)
-    assert seen[marker:]==['payment-open','payment-open'], seen[marker:]
+    assert seen[marker:]==['payment-open'], seen[marker:]
     if os.getenv('MINDLING_WALLET_SCREENSHOTS'):
         page.screenshot(path=str(Path(os.environ['MINDLING_WALLET_SCREENSHOTS'])/
                                  ('desktop.png' if width>=600 else 'mobile.png')))

@@ -119,49 +119,6 @@ function payments(store,chain,derived,{now=Date.now,price=marketPrice,deposit}={
     return {...quote,address,ata,transferRequest:true,receipt,sweep};
   }
 
-  async function recipient(target,tokenProgram){
-    const key='ata-create:'+sha256(target.ata);
-    const [existing,ready]=await Promise.all([store.get(key),chain.recipientExists(target,tokenProgram)]);
-    async function forget(job){
-      if(job)await store.forgetRecipient(key,job);
-    }
-    if(ready){await forget(existing);return;}
-    let job=existing;
-    if(job){
-      const status=await chain.sweepStatus(job.signed);
-      if(status==='FINALIZED'){
-        if(!await chain.recipientExists(target,tokenProgram))throw failure('PAYMENT_ACCOUNT_REVIEW',503);
-        await forget(job);
-        return;
-      }
-      if(status==='UNKNOWN'||status==='FAILED'&&job.attempts>=3)throw failure('PAYMENT_ACCOUNT_REVIEW',503);
-      if(status==='FAILED')job={...job,replace:true};
-    }
-    if(!job||job.replace){
-      const signed=await chain.prepareRecipient(target,tokenProgram);
-      // Bound actual new rent-bearing submissions across authenticated identities.
-      await store.rate('payment-ata-create',100,86400);
-      job=await store.change([key],([current])=>{
-        if(current?.signed.signature!==job?.signed.signature)return {result:current};
-        const next={signed,attempts:(current?.attempts??0)+1,broadcasts:0};
-        return {writes:[next],result:next};
-      });
-    }
-    if(job&&await chain.canSubmit(job.signed)){
-      const reserved=await store.change([key],([current])=>{
-        if(current?.signed.signature!==job.signed.signature||current.broadcasts>=3)return {result:null};
-        const next={...current,broadcasts:current.broadcasts+1};
-        return {writes:[next],result:next};
-      });
-      if(reserved){
-        await chain.submit(reserved.signed);
-        job=reserved;
-      }
-    }
-    if(!await chain.recipientExists(target,tokenProgram))throw failure('PAYMENT_ACCOUNT_PENDING',409);
-    await forget(job);
-  }
-
   async function open(owner,{recoverOnly=false,recoveryId,expectedAddress}={}){
     const activeKey=checkoutKey(owner);
     const [active,existing]=await store.getMany([activeKey,depositKey(owner)]);
@@ -183,7 +140,6 @@ function payments(store,chain,derived,{now=Date.now,price=marketPrice,deposit}={
       if(row.mint!==chain.mintAddress)throw failure('PAYMENT_MINT_CHANGED',503);
       // Older quotes remain checkable with their original attribution rules.
       if(stored.quoteVersion!==1)return visible(row);
-      await recipient(row,row.tokenProgram);
       return visible(row,row.expiresAt>now());
     }
 
@@ -192,7 +148,6 @@ function payments(store,chain,derived,{now=Date.now,price=marketPrice,deposit}={
     // A missing release pin must not trigger a treasury transaction.
     derived.requireRoot();
     const units=await price(mint,decimals);
-    await recipient(target,tokenProgram);
     const issuedSlot=await chain.finalizedSlot();
     const createdAt=now(),expiresAt=createdAt+QUOTE_MS;
     const quote={quoteVersion:1,id:randomBytes(24).toString('hex'),owner,mint,decimals,tokenProgram,units,

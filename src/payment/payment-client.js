@@ -35,8 +35,6 @@ const messages={
   PAYMENT_HTTPS_REQUIRED:'Open the wallet from the secure Play Mindling site.',
   LEDGER_UNAVAILABLE:'Payment storage is temporarily unavailable.',
   TREASURY_SOL_INSUFFICIENT:'The platform wallet lacks SOL to create the MIND token account.',
-  PAYMENT_ACCOUNT_PENDING:'The MIND token account is being prepared. Try again once it finalizes.',
-  PAYMENT_ACCOUNT_REVIEW:'The MIND token account needs review before it can accept payments.',
   PAYMENT_TOKEN_ACCOUNT_INVALID:'The MIND token account could not be validated.',
   PAYMENT_WALLET_ROOT_UNAVAILABLE:'Permanent wallet setup is temporarily unavailable.',
   DEPOSIT_KEY_MISMATCH:'The saved wallet address could not be recovered safely.',

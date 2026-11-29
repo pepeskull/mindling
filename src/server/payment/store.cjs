@@ -71,17 +71,6 @@ function redisStore({url, token, fetcher = fetch} = {}) {
       if(result===-1)throw failure('RATE_LIMITED',429);
       return result===1;
     },
-    async rate(key, maximum, seconds) {
-      const slot=Math.floor(Date.now()/1000/seconds);
-      const source="local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n";
-      const count=await command(['EVAL',source,1,PREFIX+'rate:'+key+':'+slot,seconds*2]);
-      if(count>maximum)throw failure('RATE_LIMITED',429);
-    },
-    async forgetRecipient(key,job) {
-      if(!/^ata-create:[a-f0-9]{64}$/.test(key))throw Error('Invalid recipient job key');
-      const clear="if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0";
-      await command(['EVAL',clear,1,PREFIX+key,JSON.stringify(job)]);
-    },
     async change(keys, mutate) {
       if (new Set(keys).size !== keys.length) throw Error('Duplicate ledger key');
       const names = keys.map(key => PREFIX + key);
