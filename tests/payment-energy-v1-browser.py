@@ -1,4 +1,5 @@
 """Offline production Dashboard, real IndexedDB, mocked payment and AI APIs."""
+import base64
 import hashlib
 import json
 import os
@@ -57,30 +58,31 @@ def run(browser, width):
             seen.append(action)
             if not payment_live:
                 return route.fulfill(status=503, json={'error': {'code': 'PAYMENT_STORAGE_UNCONFIGURED'}})
-            if action == 'challenge':
-                canonical = {k: body['publicKey'][k] for k in ('crv', 'kty', 'x', 'y')}
-                return route.fulfill(json={'nonce': SESSION, 'expiresAt': now()+300000,
-                    'fingerprint': hashlib.sha256(json.dumps(canonical, separators=(',', ':')).encode()).hexdigest()})
             assert len(route.request.headers['x-mindling-signature']) == 128
-            assert route.request.headers['x-mindling-nonce'] != SESSION
+            assert len(route.request.headers['x-mindling-nonce']) == 48
+            assert abs(int(route.request.headers['x-mindling-time'])-now()) < 30000
+            encoded=route.request.headers['x-mindling-key']
+            owner=hashlib.sha256(base64.urlsafe_b64decode(encoded+'='*(-len(encoded)%4))).hexdigest()
             if action == 'payment-wallet':
                 return route.fulfill(json={'wallet': {'address': ADDRESS, 'pending': None}})
             if action == 'payment-open':
+                if body['recoverOnly']:
+                    assert body['id'] == SESSION
                 payload = 'solana:'+quote(BASE+'/api/mindling/pay?session='+SESSION, safe='')
                 return route.fulfill(json={'session': {'id': SESSION, 'cluster': 'mainnet',
                     'address': ADDRESS, 'units': '19900000', 'decimals': 6, 'expiresAt': now()+600000,
                     'qrPayload': None if body['recoverOnly'] else payload,
-                    'sponsored': not body['recoverOnly']}})
+                    'sponsored': not body['recoverOnly'], 'direct':True}})
             if action == 'payment-check':
                 checked += 1
                 if checked == 1:
                     return route.fulfill(status=409, json={'error': {'code': 'PAYMENT_PENDING'}})
                 if checked == 2:
-                    verified_receipt = {'id':SESSION,'version':2,'owner':route.request.headers['x-mindling-owner'],
+                    verified_receipt = {'id':SESSION,'version':2,'owner':owner,
                         'mint':ADDRESS,'paymentSignature':'4'*88,'units':'19900000','slot':123,
                         'finalizedAt':now(),'creditedAt':now()}
                     return route.abort('connectionreset')
-                return route.fulfill(json={'receipt':verified_receipt})
+                return route.fulfill(json={'receipt':verified_receipt,'sweep':'SUBMITTED' if checked==3 else 'FINALIZED'})
             raise AssertionError(action)
         if url.path == '/api/mindling/learn':
             seen.append('learn')
@@ -126,7 +128,7 @@ def run(browser, width):
     button = page.locator('[data-energy-wallet]')
     expect(button).to_contain_text(ADDRESS[:5]+'…'+ADDRESS[-5:])
     expect(button).to_be_disabled()
-    assert seen == ['challenge','payment-wallet']
+    assert seen == ['payment-wallet']
     gallery = '[data-mobile-view' if width<600 else '[data-view'
     page.locator(gallery+'=development]').click()
     page.locator(gallery+'=dashboard]').click()
@@ -185,10 +187,10 @@ def run(browser, width):
     expect(dialog.get_by_text('$1.99',exact=True)).to_be_visible()
     expect(dialog.get_by_text('19.900000 MIND')).to_be_visible()
     expect(dialog.locator('[data-qr] svg')).to_be_visible()
-    assert seen[marker:]==['challenge','payment-open'], seen[marker:]
+    assert seen[marker:]==['payment-open'], seen[marker:]
     initial=dialog.locator('[data-time]').text_content()
     expect(dialog.locator('[data-time]')).not_to_have_text(initial)
-    assert seen[marker:]==['challenge','payment-open'], seen[marker:]
+    assert seen[marker:]==['payment-open'], seen[marker:]
     if os.getenv('MINDLING_WALLET_SCREENSHOTS'):
         page.screenshot(path=str(Path(os.environ['MINDLING_WALLET_SCREENSHOTS'])/
                                  ('desktop.png' if width>=600 else 'mobile.png')))
@@ -202,7 +204,7 @@ def run(browser, width):
     expect(dialog.locator('[data-qr] svg')).to_have_count(0)
     check=dialog.get_by_role('button',name='Check payment')
     check.click()
-    expect(dialog.get_by_role('status')).to_have_text('Waiting for the transaction to finalize.')
+    expect(dialog.get_by_role('status')).to_have_text('No matching finalized payment yet. You can check again.')
     check.click()
     expect(check).to_be_enabled()
     expect(page.locator('[data-energy-value]')).to_have_text('1 / 10')
@@ -218,11 +220,12 @@ def run(browser, width):
     check.click()
     expect(dialog).to_be_hidden()
     expect(page.locator('[data-energy-value]')).to_have_text('10 / 10')
-    expect(recovery).to_be_hidden()
+    expect(recovery).to_be_visible()
     assert action('How are you developing after that last conversation?')['accepted']
     expect(page.locator('[data-energy-value]')).to_have_text('9 / 10')
     page.evaluate("fixtureApp.paymentClient.request({action:'payment-check',id:'a'.repeat(48)})")
     expect(page.locator('[data-energy-value]')).to_have_text('9 / 10')
+    expect(recovery).to_be_hidden()
     marker=len(seen)
     page.add_init_script(f'window.addEventListener("DOMContentLoaded",()=>{{fixtureClock.offset={elapsed};}})')
     page.reload()

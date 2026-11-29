@@ -33,11 +33,12 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   const treasury=()=>signer??=kit.createKeyPairSignerFromBytes(treasuryBytes);
   let requestId=0;
   const rpc=mockedRPC|| (async(method,...params)=>{
-    const response=await fetch('https://mainnet.helius-rpc.com/?api-key='+encodeURIComponent(apiKey),{
+    let response;
+    try{response=await fetch('https://mainnet.helius-rpc.com/?api-key='+encodeURIComponent(apiKey),{
       method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0',id:String(++requestId),method,params}),
       signal:AbortSignal.timeout(6500)
-    });
+    });}catch{throw failure('CHAIN_UNAVAILABLE',503);}
     if(response.status===401||response.status===403)throw failure('PAYMENT_RPC_REJECTED',503);
     if(!response.ok)throw failure('CHAIN_UNAVAILABLE',503);
     const data=await response.json();
@@ -74,10 +75,6 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   }
   async function depositTarget(address,tokenProgram=spl.TOKEN_PROGRAM_ADDRESS) {
     return {address,ata:await ata(address,tokenProgram),reference:b58.decode(randomBytes(32))};
-  }
-  async function newDeposit(tokenProgram=spl.TOKEN_PROGRAM_ADDRESS) {
-    const {address,secret}=randomDeposit();
-    return {...await depositTarget(address,tokenProgram),secret};
   }
   async function build(instructions,payer,tokenProgram) {
     const {value:lifetime}=await rpc('getLatestBlockhash',{commitment:'confirmed'});
@@ -130,7 +127,7 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     if(message.version!=='legacy'||message.staticAccounts[0]!==treasuryAddress)throw failure('PAYMENT_TRANSACTION_REJECTED');
     return {tx,message};
   }
-  async function check(session) {
+  async function checkSponsored(session) {
     const result=await confirmed(session.signed);
     if(!result)return null;
     const {tx,message}=result;
@@ -149,6 +146,83 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
       throw failure('PAYMENT_TIMING_REVIEW');
     }
     return {signature:session.signed.signature,slot:tx.slot,finalizedAt:tx.blockTime*1000};
+  }
+  async function finalizedSlot(){
+    const slot=await rpc('getSlot',{commitment:'finalized'});
+    if(!Number.isSafeInteger(slot)||slot<0)throw failure('CHAIN_UNAVAILABLE',503);
+    return slot;
+  }
+
+  async function checkDirect(session){
+    // Legacy sessions never reserved exclusive windows for transfers without a
+    // reference. Their original, signed Solana Pay transactions still work.
+    if(!Number.isSafeInteger(session.issuedSlot))return null;
+    if(session.mint!==mint)throw failure('PAYMENT_MINT_CHANGED',503);
+    const tokenProgram=session.tokenProgram??spl.TOKEN_PROGRAM_ADDRESS;
+    if(session.ata!==await ata(session.address,tokenProgram))throw failure('PAYMENT_SESSION_INVALID');
+    const limit=17;
+    const signatures=await rpc('getSignaturesForAddress',session.ata,{commitment:'finalized',limit});
+    if(!Array.isArray(signatures)||signatures.length>limit)throw failure('CHAIN_UNAVAILABLE',503);
+    const relevant=item=>item.slot>session.issuedSlot&&(!Number.isSafeInteger(item.blockTime)||
+      (item.blockTime*1000>=session.createdAt&&item.blockTime*1000<session.expiresAt));
+    if(signatures.some(item=>!Number.isSafeInteger(item.slot)||!/^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(item.signature||'')))
+      throw failure('CHAIN_UNAVAILABLE',503);
+    // If the bounded history may hide another in-window transfer, abstain.
+    const oldest=signatures.at(-1);
+    if(signatures.length===limit&&oldest.slot>session.issuedSlot&&
+       (!Number.isSafeInteger(oldest.blockTime)||oldest.blockTime*1000>=session.createdAt))
+      throw failure('PAYMENT_ACTIVITY_REVIEW');
+    const candidates=signatures.filter(item=>!item.err&&(!item.confirmationStatus||item.confirmationStatus==='finalized')&&relevant(item));
+    const results=await Promise.all(candidates.map(async item=>{
+      const tx=await rpc('getTransaction',item.signature,{commitment:'finalized',encoding:'json',maxSupportedTransactionVersion:0});
+      if(!tx||!tx.meta||!Number.isSafeInteger(tx.blockTime)||tx.slot!==item.slot||
+         tx.transaction?.signatures?.[0]!==item.signature)throw failure('CHAIN_UNAVAILABLE',503);
+      if(tx.meta.err||!relevant(tx))return null;
+      const message=tx.transaction.message;
+      const keys=[...message.accountKeys,...(tx.meta.loadedAddresses?.writable||[]),...(tx.meta.loadedAddresses?.readonly||[])];
+      const destination=keys.indexOf(session.ata);
+      const instructions=message.instructions.flatMap(instruction=>{
+        if(keys[instruction.programIdIndex]!==tokenProgram||!instruction.accounts.includes(destination))return [];
+        let bytes;
+        try{bytes=b58Bytes.encode(instruction.data);}
+        catch{return [];}
+        const checked=bytes[0]===12&&bytes.length===10&&instruction.accounts.length===4;
+        const plain=bytes[0]===3&&bytes.length===9&&instruction.accounts.length===3;
+        if((!checked&&!plain)||instruction.accounts[checked?2:1]!==destination||
+           instruction.accounts[0]===destination||checked&&
+           (keys[instruction.accounts[1]]!==mint||bytes[9]!==session.decimals))return [];
+        return [Buffer.from(bytes).readBigUInt64LE(1)];
+      });
+      if(instructions.length!==1||instructions[0]!==BigInt(session.units))return null;
+      const rowsOf=rows=>rows.find(row=>row.accountIndex===destination);
+      if(!Array.isArray(tx.meta.preTokenBalances)||!Array.isArray(tx.meta.postTokenBalances))
+        throw failure('CHAIN_UNAVAILABLE',503);
+      const before=rowsOf(tx.meta.preTokenBalances),after=rowsOf(tx.meta.postTokenBalances);
+      const valid=row=>row?.owner===session.address&&row.mint===mint&&row.programId===tokenProgram&&
+        row.uiTokenAmount?.decimals===session.decimals&&/^\d{1,20}$/.test(row.uiTokenAmount.amount);
+      if(destination<0||!valid(after)||before&&!valid(before)||
+         BigInt(after.uiTokenAmount.amount)-BigInt(before?.uiTokenAmount.amount??0)!==instructions[0])return null;
+      return {signature:item.signature,slot:tx.slot,finalizedAt:tx.blockTime*1000};
+    }));
+    const matches=results.filter(Boolean);
+    if(matches.length>1)throw failure('PAYMENT_ACTIVITY_REVIEW');
+    return matches[0]??null;
+  }
+
+  async function check(session){
+    let rejected;
+    if(session.signed){
+      try {
+        const sponsored=await checkSponsored(session);
+        if(sponsored)return sponsored;
+      }catch(error){
+        if(!['PAYMENT_TRANSACTION_REJECTED','PAYMENT_AMOUNT_MISMATCH','PAYMENT_TIMING_REVIEW'].includes(error.code))throw error;
+        rejected=error;
+      }
+    }
+    const direct=await checkDirect(session);
+    if(!direct&&rejected)throw rejected;
+    return direct;
   }
   async function sweep(session,secret) {
     const [payer,deposit]=await Promise.all([treasury(),kit.createKeyPairSignerFromBytes(secret)]);
@@ -176,13 +250,13 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     // Absence after expiry does not establish that a transfer never landed.
     return status?'PENDING':'UNKNOWN';
   }
-  return {cluster:'mainnet',mintAddress:mint,mintInfo,marketSnapshot,sponsorEstimate,depositTarget,newDeposit,checkout,check,sweep,sweepStatus,
+  return {cluster:'mainnet',mintAddress:mint,mintInfo,marketSnapshot,sponsorEstimate,depositTarget,finalizedSlot,checkout,check,sweep,sweepStatus,
     async canSubmit(signed) {
       const height=await rpc('getBlockHeight',{commitment:'confirmed'});
       if(!Number.isSafeInteger(height))throw failure('CHAIN_UNAVAILABLE',503);
       return height<=signed.lastValidBlockHeight;
     },
-    submit:signed=>rpc('sendTransaction',signed.transaction,{encoding:'base64',maxRetries:0,preflightCommitment:'finalized'})};
+    submit:signed=>rpc('sendTransaction',signed.transaction,{encoding:'base64',maxRetries:0,preflightCommitment:'confirmed'})};
 }
 
 module.exports={solanaAdapter,randomDeposit};

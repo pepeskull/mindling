@@ -1,25 +1,23 @@
 # Mainnet payments
 
-Energy, Life, XP and AI usage stay outside the payment service. The service stores the reusable deposit wallet, its encrypted key, quotes, verified payment receipts, signed sweep jobs and the financial journal in Redis. The browser applies an authenticated receipt to IndexedDB and can recover the same receipt after a disconnection.
+Mindling runs on browser-local Energy. Payment services are optional. A verified payment receipt is the only input from the payment service to Energy.
 
 ## Server configuration
 
 | Variable | Purpose |
 |---|---|
-| `HELIUS_API_KEY` | Mainnet RPC access including finalized history, account state, fee quotes and rent. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Durable payment storage and the REST SSE work subscription. |
-| `MIND_TOKEN_MINT` | Exact Mainnet SPL or supported Token-2022 mint. |
-| `WALLET_PRIVATE_KEY` | Reviewed treasury keypair that pays applicable network fees and rent. |
-| `ENCRYPTION_KEY` | 32-byte hexadecimal key or versioned keyring. Retain every key version used by unresolved wallets. |
+| `HELIUS_API_KEY` | Mainnet RPC for finalized transactions and account state, fee estimates, and transaction submission. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Durable encrypted deposit-wallet records, payment receipts, signature claims, and sweep recovery. |
+| `MIND_TOKEN_MINT` | The exact Mainnet SPL or supported Token-2022 mint. |
+| `WALLET_PRIVATE_KEY` | The treasury keypair. Its public address is derived server-side. The treasury pays applicable fees and associated-token-account rent. |
+| `ENCRYPTION_KEY` | A 32-byte hexadecimal key or versioned keyring. Retain every version needed by existing wallets. |
 
-Once these dependencies work, quotes can be made without a Redis approval record. The quote uses the canonical SOL-paired Pump.fun curve or PumpSwap pool and validated current pricing. The server calculates and locks the integer MIND amount for ten minutes. During migration, stale prices or insufficient liquidity, users keep their deposit address and no payable QR is issued. Use the Solana Pay request to bind a transfer to its payment. Manually sending to the displayed address requires operator reconciliation.
+Quote creation requires recoverable custody, reliable pricing and sufficient treasury sponsorship. The server locks the exact MIND amount for $1.99 for ten minutes. Use the QR for a sponsored Solana Pay request or send the exact amount to a new checkout's displayed deposit address. Solana Pay does not require a wallet connection in the Mindling application.
 
-## Unattended recovery and checkout safety
+## Verification and recovery
 
-Operate `node tools/mindling-payment-worker.cjs --watch` as a supervised persistent process using the same six variables. It subscribes to the payment work channel, scans durable jobs after connecting and checks due work on a notified or scheduled wake. Its EVAL-to-SSE probe must succeed before it publishes checkout readiness. Vercel's request handlers do not host this process. Keep the worker monitored and set restart policy on its host. A one-off invocation without `--watch` reconciles due jobs without advertising readiness.
+**Check payment** verifies the finalized transfer and atomically stores its receipt and signature claim. The same request attempts the treasury transfer and waits for the submission result. If the attempt fails or times out, the **Check pending payment** control lets the owner recover the receipt and advance collection even after their Energy has regenerated. Pending collection depends on a subsequent request. The service performs no automatic refunds.
 
-New quotes and sponsored checkout signatures require a current worker heartbeat. A successful check records a receipt and queues the amount for sweep in a single ledger transition. Redis notification wakes the worker while the queue provides recovery after reconnect. An unknown broadcast uses the same signed bytes for safe recovery. A new signature requires finalized failure of the preceding sweep. Ambiguous expired outcomes and unsolicited or mismatched transfers need operator review.
+If an attempt's outcome remains ambiguous, keep the signed transaction and check its finalized status before taking further action. Keep unmatched, late, partial or excess transfers available for reconciliation under the original configuration. Check all old work before changing the mint or treasury. If an old payment worker is running, stop it before enabling the replacement routes to avoid concurrent ownership of existing sweep jobs. Preserve the existing Redis namespace, encrypted keys, receipts and legacy records. A pre-existing emergency pause still blocks new checkout and sponsorship.
 
-Use `node tools/mindling-payment-admin.cjs pause` to stop new acceptance, and `resume` to remove the emergency pause after resolving its cause. Payment receipts and authorized recovery remain accessible while paused, subject to the journal fence. Use `audit <manifest.json>` to compare the journal with a separately retained head. The manifest takes `previous` with its `sequence`, `key`, and `hash`, or `previous:null` and `genesis:true` for initial history. If the journal fence disagrees with its head, leave checkout blocked and reconcile from the separately retained checkpoint. Pause before rotating the mint or treasury, and settle or reconcile unresolved payments and sweeps under their original configuration. The service performs no automatic refunds.
-
-Before live use, verify Redis failover and acknowledged-write durability, restore from backup, use an external audit checkpoint, verify Vercel-to-worker notifications, sponsor exposure and treasury funding, and test supported mobile Solana Pay wallets with separately authorized activity. [Local verification and open production risks](browser-native-energy-verification.md)
+Before accepting payments, verify acknowledged-write durability and restore in the configured Redis topology, verify the exact Mainnet mint and its active market, validate treasury funding and wallet support, and run a separately authorized end-to-end payment and interrupted-recovery test. [Technical verification and storage inventory](simple-payment-verification.md)
