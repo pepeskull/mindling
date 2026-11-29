@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {createCipheriv,createPrivateKey,hkdfSync,sign} from 'node:crypto';
+import {createCipheriv,createPrivateKey,hkdfSync,randomBytes,sign} from 'node:crypto';
 import {createLocalIdentity} from '../src/identity/identity.js';
 import {applyPaymentReceipt} from '../src/payment/payment-client.js';
 import {migrateLocalEnergy,energyAt,ENERGY_INTERVAL,spendEnergy} from '../src/economy/energy.js';
@@ -76,7 +76,7 @@ function memoryRedis() {
     return Response.json({result});
   };
   const store=redisStore({url:'https://redis.invalid',token:'mock',fetcher});
-  return {store,values,get compareAttempts(){return compareAttempts;}};
+  return {store,values,fetcher,get compareAttempts(){return compareAttempts;}};
 }
 async function setup() {
   const redis=memoryRedis();
@@ -125,6 +125,16 @@ function serviceFor(store,chain,options={}){
   return payments(store,chain,derived,{deposit,...options});
 }
 
+function sealLegacy(secret,row){
+  const iv=Buffer.alloc(12,1);
+  const key=hkdfSync('sha256',Buffer.from(seed,'hex'),'mindling-energy-v1','deposit',32);
+  const seal=createCipheriv('aes-256-gcm',key,iv);
+  seal.setAAD(Buffer.from(JSON.stringify(['mindling-mainnet','deposit',row.id,row.owner,row.address,row.mint])));
+  return {version:'v1',iv:iv.toString('hex'),
+    ciphertext:Buffer.concat([seal.update(secret),seal.final()]).toString('hex'),
+    tag:seal.getAuthTag().toString('hex')};
+}
+
 test('wallet bootstrap derives a permanent address without writing Redis and preserves old keys',async()=>{
   const {store,values}=await setup(),cipher=encryption(seed),owner=own.fingerprint;
   const wallets=depositWallets(store,cipher,derived);
@@ -145,13 +155,7 @@ test('wallet bootstrap derives a permanent address without writing Redis and pre
   const previousOwner=id('legacy owner'),legacyId=id('legacy payment').slice(0,48);
   const {address,secret:legacySecret}=derived.wallet(id('seed for fixture only'));
   const legacy={id:legacyId,owner:previousOwner,address,mint:account,quote:{asOf:nowBase}};
-  const iv=Buffer.alloc(12,1);
-  const key=hkdfSync('sha256',Buffer.from(seed,'hex'),'mindling-energy-v1','deposit',32);
-  const seal=createCipheriv('aes-256-gcm',key,iv);
-  seal.setAAD(Buffer.from(JSON.stringify(['mindling-mainnet','deposit',legacyId,previousOwner,address,account])));
-  legacy.sealed={version:'v1',iv:iv.toString('hex'),
-    ciphertext:Buffer.concat([seal.update(legacySecret),seal.final()]).toString('hex'),
-    tag:seal.getAuthTag().toString('hex')};
+  legacy.sealed=sealLegacy(legacySecret,legacy);
   legacySecret.fill(0);
   await store.change(['checkout:'+previousOwner,'payment:'+legacyId],()=>({writes:[{id:legacyId},legacy]}));
   assert.deepEqual(await wallets.ensure(previousOwner),{address,derivation:'legacy',pending:legacyId});
@@ -291,8 +295,93 @@ async function publicMarket(now) {
     return Response.json({parsed:[{id:SOL_USD,price:{price:settings.usd,conf:'1000000',expo:-8,
       publish_time:Math.floor(now()/1000)-(settings.oracleStale?110:2)}}]});
   };
-  return {settings,mint,tokenProgram:TOKEN_2022,snapshot:pumpSnapshot(rpc,now),fetcher,calls:()=>snapshots};
+  return {settings,mint,tokenProgram:TOKEN_2022,mintAccount:accountFor(TOKEN_2022,mintData),holding,rpc,
+    snapshot:pumpSnapshot(rpc,now),fetcher,calls:()=>snapshots};
 }
+
+test('payment HTTP fails closed with the default pin and restores new and legacy checkout with the correct v1 pin',async t=>{
+  const {store,values,fetcher}=memoryRedis();
+  const market=await publicMarket(Date.now);
+  const {mint,tokenProgram}=market;
+  let priceRequests=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    if(url==='https://redis.invalid')return fetcher(url,options);
+    assert.equal(new URL(url).origin,'https://hermes.pyth.network');
+    priceRequests++;
+    return market.fetcher(url);
+  });
+
+  const owners=await Promise.all([createLocalIdentity(),createLocalIdentity()]);
+  const [newOwner,legacyOwner]=owners.map(owner=>publicIdentity(owner.publicKey));
+  const oldWallet=derived.wallet(id('separate legacy deposit fixture'));
+  const legacyKey='deposit:'+legacyOwner.fingerprint;
+  const legacy={id:legacyKey,owner:legacyOwner.fingerprint,address:oldWallet.address};
+  legacy.sealed=sealLegacy(oldWallet.secret,legacy);
+  oldWallet.secret.fill(0);
+  await store.change([legacyKey],()=>({writes:[legacy]}));
+  const expected=derived.wallet(newOwner.fingerprint);
+  expected.secret.fill(0);
+  const deposits=new Map();
+  for(const address of [expected.address,legacy.address]){
+    const [ata]=await spl.findAssociatedTokenPda({owner:address,mint,tokenProgram});
+    deposits.set(ata,market.holding(tokenProgram,mint,address,0n));
+  }
+  const rpc=async (method,key,options)=>{
+    if(method==='getAccountInfo')return {value:key===mint?market.mintAccount:deposits.get(key)??null};
+    if(method==='getSlot')return 10;
+    assert(['getMultipleAccounts','getBlockTime'].includes(method),`Unexpected RPC method ${method}`);
+    return market.rpc(method,key,options);
+  };
+  const treasurySeed=new Uint8Array(32).fill(11);
+  const treasury=await solana.createKeyPairSignerFromPrivateKeyBytes(treasurySeed);
+  const env={UPSTASH_REDIS_REST_URL:'https://redis.invalid',UPSTASH_REDIS_REST_TOKEN:'mock',
+    ENCRYPTION_KEY:seed,HELIUS_API_KEY:'mock',MIND_TOKEN_MINT:mint,
+    WALLET_PRIVATE_KEY:JSON.stringify([...treasurySeed,...solana.getBase58Encoder().encode(treasury.address)])};
+  const route='/api/mindling/energy';
+  const endpoint=(config,options)=>paymentHandler({runtime:()=>runtimeFor(config,{rpc,...options})});
+  async function call(handler,index,body){
+    const identity=publicIdentity(owners[index].publicKey);
+    const key=createPrivateKey({key:owners[index].privateKey,format:'jwk'});
+    const nonce=randomBytes(24).toString('hex'),issuedAt=Date.now();
+    const headers={host:'fixture.invalid',origin:'https://fixture.invalid',
+      'x-mindling-key':Buffer.from(JSON.stringify(identity.publicKey)).toString('base64url'),
+      'x-mindling-time':String(issuedAt),'x-mindling-nonce':nonce,
+      'x-mindling-signature':sign('sha256',Buffer.from(signingMessage({...identity,nonce,issuedAt,route,body})),
+        {key,dsaEncoding:'ieee-p1363'}).toString('hex')};
+    const res=mockedResponse();
+    await handler({method:'POST',headers,body},res);
+    return {status:res.code,body:res.body};
+  }
+  const initialize={action:'payment-wallet'};
+  const missing={status:503,body:{error:{code:'PAYMENT_WALLET_ROOT_UNAVAILABLE'}}};
+  const unconfigured=endpoint(env);
+  assert.deepEqual(await call(unconfigured,0,initialize),missing);
+  assert.equal(values.size,1);
+  assert.deepEqual(await call(unconfigured,1,initialize),{status:200,
+    body:{wallet:{address:legacy.address,derivation:'legacy',pending:null}}});
+  assert.deepEqual(await call(unconfigured,1,{action:'payment-open',address:legacy.address}),missing);
+  assert.deepEqual(await call(endpoint(env,{commitment:'0'.repeat(64)}),0,initialize),missing);
+  assert.equal(priceRequests,0);
+
+  const configured=endpoint(env,{commitment});
+  const keyring=endpoint({...env,ENCRYPTION_KEY:JSON.stringify({v1:seed,v2:'33'.repeat(32)})},{commitment});
+  for(const handler of [configured,keyring]){
+    assert.deepEqual(await call(handler,0,initialize),{status:200,
+      body:{wallet:{address:expected.address,derivation:'derived-v1',pending:null}}});
+  }
+  for(const [index,address] of [[0,expected.address],[1,legacy.address]]){
+    const reply=await call(keyring,index,{action:'payment-open',address});
+    assert.equal(reply.status,200,JSON.stringify(reply.body));
+    const {session}=reply.body;
+    assert.equal(session.address,address);
+    assert.equal(session.payable,true);
+    assert.equal(session.units,'663333333334');
+    assert.match(session.reference,/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+  }
+  assert.equal(priceRequests,2);
+  assert.deepEqual(await store.get(legacyKey),legacy);
+  assert.equal(await store.get('deposit:'+newOwner.fingerprint),null);
+});
 
 test('Pump.fun pre-graduation and canonical PumpSwap use exact integer units including the signed pool reserve adjustment',async()=>{
   const {store,clock,tick}=await setup(),market=await publicMarket(clock);
