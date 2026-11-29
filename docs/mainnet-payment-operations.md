@@ -24,6 +24,8 @@ Lock that fingerprint into the release and verify it independently against the b
 
 ## Checkout and recovery
 
+New quotes use the configured mint's USD price from GeckoTerminal's public Solana token-price endpoint. The endpoint supplies an exact decimal string without a price timestamp. Mindling rounds the $1.99 amount up in on-chain token units and locks it for ten minutes. A valid quote is reused without another price request. If GeckoTerminal is unavailable or rate-limits the request, checkout can recover a saved quote and reports the existing pricing error when a new quote is needed. [Public API documentation](https://api.geckoterminal.com/docs/v2/swagger.json)
+
 The client builds a Solana Pay Transfer Request for the permanent deposit address, configured mint, exact amount and one quote reference. The sending wallet signs the incoming transfer and pays its network fee. The platform only pays for a missing token account or a treasury sweep. Checkout reuses a valid recipient account without a fee reservation or treasury balance requirement. If ATA creation is not yet finalized, the modal offers **Try again**. A payable QR is displayed once the account is validated.
 
 After sending, use **Check payment** on the original Mindling. The dashboard retains pending payments across reloads and natural Energy regeneration. The server verifies finalized evidence, atomically records one receipt and attempts the sweep in the same request. A later check recovers the same receipt, checks the original sweep signature, and advances collection when safe. Unknown outcomes can require manual reconciliation of the signature. There are no automatic refunds.

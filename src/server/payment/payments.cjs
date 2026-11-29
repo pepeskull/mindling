@@ -2,7 +2,7 @@
 const {createDecipheriv,randomBytes,hkdfSync} = require('node:crypto');
 const {failure} = require('./store.cjs');
 const {sha256}=require('./identity.cjs');
-const {marketPrice,quoteUnits} = require('./market-price.cjs');
+const {marketPrice} = require('./market-price.cjs');
 
 const SESSION_ID=/^[a-f0-9]{48}$/;
 const QUOTE_MS=10*60000;
@@ -94,7 +94,7 @@ function depositWallets(store,keys,derived) {
   return {ensure,resolve,secretFor};
 }
 
-function payments(store,chain,derived,{now=Date.now,price=marketPrice({now,snapshot:chain.marketSnapshot}),deposit}={}) {
+function payments(store,chain,derived,{now=Date.now,price=marketPrice,deposit}={}) {
   if(chain.cluster!=='mainnet')throw failure('PAYMENT_UNAVAILABLE',503);
   const visible=(row,payable=false)=>({id:row.id,cluster:chain.cluster,address:row.address,mint:row.mint,
     decimals:row.decimals,units:row.units,expiresAt:row.expiresAt,receipt:row.receipt??null,
@@ -191,12 +191,11 @@ function payments(store,chain,derived,{now=Date.now,price=marketPrice({now,snaps
     const target=await chain.depositTarget(wallet.address,tokenProgram);
     // A missing release pin must not trigger a treasury transaction.
     derived.requireRoot();
-    const valuation=await price(mint,decimals,tokenProgram);
+    const units=await price(mint,decimals);
     await recipient(target,tokenProgram);
     const issuedSlot=await chain.finalizedSlot();
     const createdAt=now(),expiresAt=createdAt+QUOTE_MS;
-    if(valuation.mint!==mint||valuation.freshUntil<=createdAt)throw failure('MARKET_PRICE_UNAVAILABLE',503);
-    const quote={quoteVersion:1,id:randomBytes(24).toString('hex'),owner,mint,decimals,tokenProgram,units:quoteUnits(valuation,decimals),
+    const quote={quoteVersion:1,id:randomBytes(24).toString('hex'),owner,mint,decimals,tokenProgram,units,
       issuedSlot,reference:target.reference,createdAt,expiresAt,walletKind:wallet.kind,legacyWalletId:wallet.source};
     const row={...quote,quoteSeal:derived.signQuote(quote,wallet.address)};
     return store.change([activeKey,sessionKey(quote.id)],([current,taken])=>{
