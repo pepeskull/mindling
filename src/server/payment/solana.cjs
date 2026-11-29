@@ -92,10 +92,6 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   }
   const createAta=(payer,address,owner,tokenProgram)=>
     spl.getCreateAssociatedTokenIdempotentInstruction({payer,ata:address,owner,mint,tokenProgram});
-  async function prepareRecipient(target,tokenProgram){
-    const payer=await treasury();
-    return build([createAta(payer,target.ata,target.address,tokenProgram)],payer,rentSize(tokenProgram));
-  }
   async function confirmed(signed) {
     const tx=await rpc('getTransaction',signed.signature,{commitment:'finalized',encoding:'base64',maxSupportedTransactionVersion:0});
     if(!tx)return null;
@@ -233,8 +229,7 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     // Absence after expiry does not establish that a transfer never landed.
     return status?'PENDING':'UNKNOWN';
   }
-  return {cluster:'mainnet',mintAddress:mint,mintInfo,depositTarget,finalizedSlot,prepareRecipient,
-    recipientExists:(target,tokenProgram)=>validAta(target.ata,target.address,tokenProgram),check,sweep,sweepStatus,
+  return {cluster:'mainnet',mintAddress:mint,mintInfo,depositTarget,finalizedSlot,check,sweep,sweepStatus,
     async canSubmit(signed) {
       const height=await rpc('getBlockHeight',{commitment:'confirmed'});
       if(!Number.isSafeInteger(height))throw failure('CHAIN_UNAVAILABLE',503);

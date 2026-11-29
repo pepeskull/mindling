@@ -52,13 +52,6 @@ function memoryRedis() {
           if(values.has(rest[0])){result=0;break;}
           values.set(rest[0],'true');result=1;break;
         }
-        if(script.includes("redis.call('DEL',KEYS[1])")){
-          result=values.get(rest[0])===rest[1]?Number(values.delete(rest[0])):0;break;
-        }
-        if(script.includes('INCR')){
-          result=Number(values.get(rest[0])||0)+1;
-          values.set(rest[0],String(result));break;
-        }
         compareAttempts++;
         const keys=rest.slice(0,length), argv=rest.slice(length);
         result=keys.every((key,index)=>(values.get(key)||'')===argv[index*2])?1:0;
@@ -111,7 +104,7 @@ function mockChain() {
   let paid=false,finalized=false;
   return {allow:()=>{paid=true;},finalize:()=>{finalized=true;},chain:{
     cluster:'mainnet',mintAddress:account,mintInfo:async()=>({mint:account,decimals:6,tokenProgram:spl.TOKEN_PROGRAM_ADDRESS}),
-    finalizedSlot:async()=>10,canSubmit:async()=>true,recipientExists:async()=>true,
+    finalizedSlot:async()=>10,canSubmit:async()=>true,
     depositTarget:async (address,program,reference=account)=>({address,ata:address,reference}),
     check:async()=>paid?{signature:'9'.repeat(88),slot:11,finalizedAt:nowBase}:null,
     sweep:async()=>({transaction:'test-sweep',signature:'8'.repeat(88)}),
@@ -182,7 +175,7 @@ function mockedResponse(){
 }
 
 for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-2022',tokenAccounts.TOKEN_2022]]){
-  test('platform creates the '+label+' ATA and sweeps with the deposit as authority',async()=>{
+  test('treasury creates its own '+label+' ATA when needed and sweeps with the deposit as authority',async()=>{
     const makeKey=n=>solana.createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(32).fill(n),true);
     const [treasury,{address:mint},{address:blockhash}]=await Promise.all([1,3,4].map(makeKey));
     const walletSecret=[...new Uint8Array(32).fill(1),...solana.getBase58Encoder().encode(treasury.address)];
@@ -208,28 +201,26 @@ for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-202
     };
     const chain=solanaModule.solanaAdapter({apiKey:'mock',mintAddress:mint,walletSecret:JSON.stringify(walletSecret),rpc});
     const target=await chain.depositTarget(owned.address,tokenProgram);
-    assert.equal(await chain.recipientExists(target,tokenProgram),false);
-    await assert.rejects(chain.prepareRecipient(target,tokenProgram),{code:'TREASURY_SOL_INSUFFICIENT'});
-    balance=3000000;
+    const order={...target,mint,tokenProgram,decimals:6,units:'19900000'};
     const decode=signed=>{
       const tx=solana.getTransactionDecoder().decode(Buffer.from(signed.transaction,'base64'));
       return {tx,message:solana.getCompiledTransactionMessageDecoder().decode(tx.messageBytes)};
     };
-    const prepared=decode(await chain.prepareRecipient(target,tokenProgram));
+    accounts.set(target.ata,holding(owned.address,19900001n));
+    await assert.rejects(chain.sweep(order,owned.secret),{code:'TREASURY_SOL_INSUFFICIENT'});
+    balance=3000000;
+    const prepared=decode(await chain.sweep(order,owned.secret));
     assert.equal(prepared.message.staticAccounts[0],treasury.address);
-    const create=prepared.message.instructions.at(-1);
+    const create=prepared.message.instructions.at(-2);
     const keys=prepared.message.staticAccounts;
     assert.equal(keys[create.programAddressIndex],spl.ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
-    assert.deepEqual(create.accountIndices.slice(0,4).map(index=>keys[index]),[treasury.address,target.ata,owned.address,mint]);
+    assert.deepEqual(create.accountIndices.slice(0,4).map(index=>keys[index]),[treasury.address,destination,treasury.address,mint]);
     assert.equal(create.data[0],1); // CreateIdempotent
-    assert.deepEqual(Object.keys(prepared.tx.signatures),[treasury.address]);
+    assert(calls.includes('getMinimumBalanceForRentExemption'));
 
-    accounts.set(target.ata,holding(owned.address,19900001n));
     accounts.set(destination,holding(treasury.address,0n));
     calls.length=0;
-    assert.equal(await chain.recipientExists(target,tokenProgram),true);
-    assert.deepEqual(calls,['getAccountInfo']);
-    const swept=decode(await chain.sweep({...target,mint,tokenProgram,decimals:6,units:'19900000'},owned.secret));
+    const swept=decode(await chain.sweep(order,owned.secret));
     owned.secret.fill(0);
     assert.equal(swept.message.staticAccounts[0],treasury.address);
     assert(swept.tx.signatures[owned.address]);
@@ -245,9 +236,9 @@ const examplePrice='0.0000143146373599262618569057235212266015884347546042901670
 const geckoURL='https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/';
 const responseFor=token_prices=>Response.json({data:{type:'simple_token_price',attributes:{token_prices}}});
 
-test('payment HTTP fails closed with the default pin and restores new and legacy checkout with the correct v1 pin',async t=>{
+test('signed HTTP quotes open for new and legacy wallets without looking up or preparing recipient ATAs',async t=>{
   const {store,values,fetcher}=memoryRedis();
-  const mint=liveMint, tokenProgram=spl.TOKEN_PROGRAM_ADDRESS;
+  const mint=liveMint, tokenProgram=tokenAccounts.TOKEN_2022;
   let priceRequests=0, price=examplePrice;
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     if(url==='https://redis.invalid')return fetcher(url,options);
@@ -272,14 +263,14 @@ test('payment HTTP fails closed with the default pin and restores new and legacy
   const accountData=bytes=>({owner:tokenProgram,data:[Buffer.from(bytes).toString('base64'),'base64']});
   const mintAccount=accountData(spl.getMintEncoder().encode({decimals:6,supply:1_000_000_000_000_000n,
     isInitialized:true,freezeAuthority:null,mintAuthority:null}));
-  const deposits=new Map();
-  for(const address of [expected.address,legacy.address]){
-    const [ata]=await spl.findAssociatedTokenPda({owner:address,mint,tokenProgram});
-    deposits.set(ata,accountData(spl.getTokenEncoder().encode({mint,owner:address,amount:0n,delegate:null,
-      state:spl.AccountState.Initialized,isNative:null,delegatedAmount:0n,closeAuthority:null})));
-  }
+  const [missingAta]=await spl.findAssociatedTokenPda({owner:expected.address,mint,tokenProgram});
+  const [existingAta]=await spl.findAssociatedTokenPda({owner:legacy.address,mint,tokenProgram});
+  const existingAccount=accountData(spl.getTokenEncoder().encode({mint,owner:legacy.address,amount:0n,delegate:null,
+    state:spl.AccountState.Initialized,isNative:null,delegatedAmount:0n,closeAuthority:null}));
+  const calls=[];
   const rpc=async (method,key)=>{
-    if(method==='getAccountInfo')return {value:key===mint?mintAccount:deposits.get(key)??null};
+    calls.push([method,key]);
+    if(method==='getAccountInfo')return {value:key===mint?mintAccount:key===existingAta?existingAccount:null};
     if(method==='getSlot')return 10;
     if(method==='getSignaturesForAddress')return [];
     assert.fail(`Unexpected RPC method ${method}`);
@@ -322,21 +313,32 @@ test('payment HTTP fails closed with the default pin and restores new and legacy
       body:{wallet:{address:expected.address,derivation:'derived-v1',pending:null}}});
   }
   assert.equal(priceRequests,0);
+  const oldJobs=[missingAta,existingAta].map(ata=>'ata-create:'+sha256(ata));
+  const job={state:'REVIEW',attempts:3,broadcasts:3,signed:{signature:'ambiguous'}};
+  await store.change(oldJobs,()=>({writes:[job,job]}));
+  const retiredRecords=()=>[...values].filter(([key])=>key.includes(':ata-create:')||key.includes(':payment-ata-create:'));
+  const before=retiredRecords();
+
   for(const [index,address] of [[0,expected.address],[1,legacy.address]]){
+    calls.length=0;
     const reply=await call(keyring,index,{action:'payment-open',address});
     assert.equal(reply.status,200,JSON.stringify(reply.body));
+    assert.deepEqual(calls,[['getAccountInfo',mint],['getSlot',{commitment:'finalized'}]]);
     const {session}=reply.body;
     assert.equal(session.address,address);
     assert.equal(session.payable,true);
     assert.equal(session.units,'139018540950');
     assert.match(session.reference,/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
     price='0.15';
+    calls.length=0;
     const reused=await call(keyring,index,{action:'payment-open',address});
     assert.deepEqual(reused,reply);
+    assert.deepEqual(calls,[]);
     const unpaid=await call(keyring,index,{action:'payment-check',id:session.id});
     assert.equal(unpaid.body.error.code,'PAYMENT_PENDING');
     price=examplePrice;
   }
+  assert.deepEqual(retiredRecords(),before);
   assert.equal(priceRequests,2);
   assert.deepEqual(await store.get(legacyKey),legacy);
   assert.equal(await store.get('deposit:'+newOwner.fingerprint),null);
@@ -425,50 +427,12 @@ test('one active quote is signed, immutable, and works without sponsorship or a 
   assert.equal([...values.keys()].filter(key=>key.includes(':deposit:')).length,0);
 });
 
-test('an unavailable price issues no quote and a missing ATA gates the deposit until finalized',async()=>{
-  const {store,clock,values}=await setup(),owner=own.fingerprint,{chain}=mockChain();
-  const deposit=depositWallets(store,encryption(seed),derived);
-  const address=(await deposit.ensure(owner)).address;
-  let priceAvailable=false,ready=false,builds=0;
-  const price=async mint=>{
-    if(!priceAvailable)throw storeModule.failure('MARKET_PRICE_UNAVAILABLE',503);
-    return fixedPrice();
-  };
-  chain.recipientExists=async()=>ready;
-  chain.prepareRecipient=async()=>{
-    builds++;
-    return {signature:'ata-signature',transaction:'signed-ata'};
-  };
-  const sent=[];
-  chain.submit=async signed=>{sent.push(signed.transaction);};
-  const payment=payments(store,chain,derived,{now:clock,deposit,price});
-  const handler=paymentHandler({runtime:async()=>({store,deposit,auth:{verify:async()=>own},payment:()=>payment})});
-  async function open(){
-    const response=mockedResponse();
-    await handler({method:'POST',headers:{host:'mindling.test',origin:'https://mindling.test'},
-      body:{action:'payment-open',address}},response);
-    return response;
-  }
-  assert.equal((await open()).body.error.code,'MARKET_PRICE_UNAVAILABLE');
-  assert.equal(builds,0);
-  priceAvailable=true;
-  assert.equal((await open()).body.error.code,'PAYMENT_ACCOUNT_PENDING');
+test('an unavailable price issues no quote',async()=>{
+  const {store,clock}=await setup(),owner=own.fingerprint,{chain}=mockChain();
+  const price=async()=>{throw storeModule.failure('MARKET_PRICE_UNAVAILABLE',503);};
+  const payment=serviceFor(store,chain,{now:clock,price});
+  await assert.rejects(payment.open(owner),{code:'MARKET_PRICE_UNAVAILABLE'});
   assert.equal(await store.get('checkout:'+owner),null);
-  assert.equal((await open()).body.error.code,'PAYMENT_ACCOUNT_PENDING');
-  assert.equal(builds,1);
-  assert.deepEqual(sent,['signed-ata','signed-ata']);
-  assert([...values.keys()].some(key=>key.includes(':ata-create:')));
-  ready=true;
-  const a=(await open()).body.session,b=(await open()).body.session;
-  assert.deepEqual(a,b);
-  assert(a.payable);
-  assert.equal(a.units,'19900000');
-  assert.equal(a.address,address);
-  assert.equal(a.expiresAt-clock(),600000);
-  assert.equal(a.qrPayload,undefined);
-  assert.equal(sent.length,2);
-  assert(![...values.keys()].some(key=>key.includes(':ata-create:')));
-  await assert.rejects(payment.open(id('wrong owner'),{recoverOnly:true,recoveryId:a.id}),{code:'PAYMENT_NOT_FOUND'});
 });
 
 test('array actions, client-supplied amounts and another quote’s transaction cannot change a credit',async()=>{
@@ -487,20 +451,6 @@ test('array actions, client-supplied amounts and another quote’s transaction c
   tick(600000);
   const later=await payment.open(owner);
   await assert.rejects(payment.check(owner,later.id),{code:'PAYMENT_ALREADY_CREDITED'});
-});
-
-test('unknown recipient creation cannot sign another transaction or display a payable quote',async()=>{
-  const {store,clock}=await setup(),{chain}=mockChain(),owner=own.fingerprint;
-  const service=serviceFor(store,chain,{now:clock,price:fixedPrice});
-  let builds=0;
-  chain.recipientExists=async()=>false;
-  chain.prepareRecipient=async()=>{builds++;return {signature:'first-ata',transaction:'wire'};};
-  chain.submit=async()=>{throw storeModule.failure('CHAIN_UNAVAILABLE',503);};
-  await assert.rejects(service.open(owner),{code:'CHAIN_UNAVAILABLE'});
-  chain.sweepStatus=async()=>'UNKNOWN';
-  await assert.rejects(service.open(owner),{code:'PAYMENT_ACCOUNT_REVIEW'});
-  assert.equal(builds,1);
-  assert.equal(await store.get('checkout:'+owner),null);
 });
 
 test('a real fee shortage after verification leaves the receipt and a specific sweep notice',async()=>{
@@ -690,6 +640,55 @@ test('ordinary transfers require an exact, finalized SPL transfer within the exc
   await assert.rejects(chain.check(order),{code:'PAYMENT_ACTIVITY_REVIEW'});
   simulateOutage=true;
   await assert.rejects(chain.check(order),{code:'CHAIN_UNAVAILABLE'});
+});
+
+test('a sender-funded Token-2022 ATA creation and transfer verifies with or without a Solana Pay reference',async()=>{
+  const signer=n=>solana.createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(32).fill(n));
+  const [treasury,sender,{address:blockhash}]=await Promise.all([1,2,4].map(signer));
+  const tokenProgram=tokenAccounts.TOKEN_2022, mint=liveMint;
+  const treasuryKey=[...new Uint8Array(32).fill(1),...solana.getBase58Encoder().encode(treasury.address)];
+  let finalized;
+  const rpc=async(method,key,{commitment})=>{
+    assert.equal(commitment,'finalized');
+    if(method==='getSignaturesForAddress')return [finalized.record];
+    assert.equal(method,'getTransaction');
+    assert.equal(key,finalized.record.signature);
+    return finalized.transaction;
+  };
+  const chain=solanaModule.solanaAdapter({apiKey:'mock',mintAddress:mint,walletSecret:JSON.stringify(treasuryKey),rpc});
+  const {address,secret}=derived.wallet(id('receiver without token account'));
+  secret.fill(0);
+  const target=await chain.depositTarget(address,tokenProgram);
+  const [source]=await spl.findAssociatedTokenPda({owner:sender.address,mint,tokenProgram});
+  const create=spl.getCreateAssociatedTokenIdempotentInstruction({payer:sender,ata:target.ata,owner:address,mint,tokenProgram});
+  const transfer=spl.getTransferCheckedInstruction({source,mint,destination:target.ata,authority:sender,
+    amount:19900000n,decimals:6},{programAddress:tokenProgram});
+  const order={...target,mint,tokenProgram,decimals:6,units:'19900000',transferRequest:true,
+    issuedSlot:100,createdAt:nowBase,expiresAt:nowBase+600000};
+  const encode=solana.getBase58Decoder();
+  for(const withReference of [true,false]){
+    const payment=withReference?{...transfer,accounts:[...transfer.accounts,
+      {address:target.reference,role:solana.AccountRole.READONLY}]}:transfer;
+    const withPayer=solana.setTransactionMessageFeePayerSigner(sender,solana.createTransactionMessage({version:'legacy'}));
+    const lifetime=solana.setTransactionMessageLifetimeUsingBlockhash({blockhash,lastValidBlockHeight:105n},withPayer);
+    const message=solana.appendTransactionMessageInstructions([create,payment],lifetime);
+    const tx=await solana.partiallySignTransactionMessageWithSigners(message);
+    const compiled=solana.getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
+    assert.equal(compiled.staticAccounts[0],sender.address);
+    assert.deepEqual(Object.keys(tx.signatures),[sender.address]);
+    assert.equal(compiled.staticAccounts[compiled.instructions[0].programAddressIndex],spl.ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
+    const signature=encode.decode(tx.signatures[sender.address]);
+    const record={slot:101,signature,blockTime:nowBase/1000+1,err:null};
+    const accountKeys=compiled.staticAccounts;
+    const instructions=compiled.instructions.map(instruction=>({programIdIndex:instruction.programAddressIndex,
+      accounts:instruction.accountIndices,data:encode.decode(instruction.data)}));
+    const post={accountIndex:accountKeys.indexOf(target.ata),mint,owner:address,programId:tokenProgram,
+      uiTokenAmount:{amount:'19900000',decimals:6}};
+    finalized={record,transaction:{slot:record.slot,blockTime:record.blockTime,
+      transaction:{message:{accountKeys,instructions},signatures:[signature]},
+      meta:{err:null,preTokenBalances:[],postTokenBalances:[post]}}};
+    assert.deepEqual(await chain.check(order),{signature,slot:101,finalizedAt:record.blockTime*1000});
+  }
 });
 
 test('an already issued legacy Solana Pay transaction still verifies without the old wallet endpoint',async()=>{

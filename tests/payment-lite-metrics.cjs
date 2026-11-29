@@ -29,14 +29,9 @@ const count=(command,...args)=>{
   if(command==='EVAL'){
     scripts++;
     const [script,length,...parts]=args, keys=parts.slice(0,length), argv=parts.slice(length);
-    if(script.includes("redis.call('DEL',KEYS[1])"))
-      return count('GET',keys[0])===argv[0]?count('DEL',keys[0]):0;
     if(script.includes('mindling-replay-rate')){
       const n=count('INCR',keys[1]);if(n===1)count('EXPIRE',keys[1],argv[2]);
       return n>Number(argv[1])?-1:count('SET',keys[0],'true','NX','PX',argv[0])?1:0;
-    }
-    if(script.includes("redis.call('INCR'")){
-      const n=count('INCR',keys[0]);if(n===1)count('EXPIRE',keys[0],argv[0]);return n;
     }
     const batched=script.includes("redis.call('MGET'");
     const previous=batched?count('MGET',...keys):keys.map(key=>count('GET',key));
@@ -63,19 +58,14 @@ const store=redisStore({url:'https://fixture.invalid',token:'test',fetcher:async
   bytes+=Buffer.byteLength(body)+Buffer.byteLength(JSON.stringify(result));
   return Response.json(result);
 }});
-let paymentId, availableFinance=false, finalized=false, lostBroadcast=true, recipientReady=true;
+let paymentId, availableFinance=false, finalized=false, lostBroadcast=true;
 const chain={cluster:'mainnet',mintAddress:address,mintInfo:async()=>({mint:address,decimals:6}),
   finalizedSlot:async()=>0,
   depositTarget:async wallet=>({address:wallet,ata:wallet,reference:address}),
-  recipientExists:async()=>recipientReady,
-  prepareRecipient:async()=>({transaction:'create-ata',signature:'fixture-ata'}),
   check:async row=>availableFinance?{signature:row.id,slot:1,finalizedAt:time}:null,
   canSubmit:async()=>true,sweep:async row=>({transaction:'fixture-sweep',signature:'sweep-'+row.id}),
   sweepStatus:async()=>finalized?'FINALIZED':'PENDING',
-  submit:async signed=>{
-    if(signed.transaction==='create-ata'){recipientReady=true;return;}
-    if(lostBroadcast){lostBroadcast=false;throw Error('fixture lost response');}
-  }
+  submit:async()=>{if(lostBroadcast){lostBroadcast=false;throw Error('fixture lost response');}}
 };
 
 async function run(){
@@ -114,7 +104,6 @@ async function run(){
   finalized=true;
   await measure('Failed sweep recovery',()=>call({action:'payment-check',id:paymentId}));
   await measure('Payment receipt recovery',()=>call({action:'payment-check',id:paymentId}));
-  recipientReady=false;
   time+=600000;
   await measure('Opening checkout with missing recipient ATA',()=>call({action:'payment-open'}));
   console.table(statistics.map(([operation,http,rest,reads,writes,scripts,bytes])=>({operation,http,rest,reads,writes,scripts,bytes})));

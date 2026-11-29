@@ -140,7 +140,7 @@ export class TopUp {
         }
         status.textContent=value.receipt?'Check payment to apply the verified receipt.':
           value.expiresAt<=Date.now()?'Check an earlier payment or request a new quote.':
-          value.payable?'Scan with Solana Pay or send the exact MIND amount to this address before expiry.':
+          value.payable?'Scan with Solana Pay or copy the address and send the exact MIND amount before expiry. Your wallet may need SOL to create the recipient token account.':
             'Check your existing payment here.';
         updateTime();
       }catch(error){
