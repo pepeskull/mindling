@@ -2,7 +2,7 @@
 const {randomBytes} = require('node:crypto');
 const {failure} = require('./store.cjs');
 const {sha256} = require('./identity.cjs');
-const {pumpSnapshot,decodeMint,decodeHolding,TOKEN_2022}=require('./pump-market.cjs');
+const {decodeMint,decodeHolding,TOKEN_2022}=require('./token-accounts.cjs');
 
 function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   if (!apiKey || !mintAddress || !walletSecret) throw failure('PAYMENT_UNAVAILABLE',503);
@@ -55,11 +55,6 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   }
   async function tokenAccount(address,tokenProgram,code) {
     return decodeHolding(await account(address),tokenProgram,()=>failure(code));
-  }
-  const snapshot=pumpSnapshot(rpc);
-  async function marketSnapshot(requestedMint,decimals,tokenProgram) {
-    if(requestedMint!==mint)throw failure('MARKET_PRICE_UNAVAILABLE',503);
-    return snapshot(mint,decimals,tokenProgram);
   }
   async function depositTarget(address,tokenProgram,reference=b58.decode(randomBytes(32))) {
     return {address,ata:await ata(address,tokenProgram),reference};
@@ -238,7 +233,7 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     // Absence after expiry does not establish that a transfer never landed.
     return status?'PENDING':'UNKNOWN';
   }
-  return {cluster:'mainnet',mintAddress:mint,mintInfo,marketSnapshot,depositTarget,finalizedSlot,prepareRecipient,
+  return {cluster:'mainnet',mintAddress:mint,mintInfo,depositTarget,finalizedSlot,prepareRecipient,
     recipientExists:(target,tokenProgram)=>validAta(target.ata,target.address,tokenProgram),check,sweep,sweepStatus,
     async canSubmit(signed) {
       const height=await rpc('getBlockHeight',{commitment:'confirmed'});

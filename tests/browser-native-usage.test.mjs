@@ -13,7 +13,7 @@ const fixtureRedis='https://redis.unavailable.invalid';
 let requestCount=0,redisCommands=0;
 const completion=body=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(body)}}]});
 
-test('ten simulated minutes through real AI routes and local reducers produce zero Redis commands',async()=>{
+test('ten simulated minutes through real AI routes and local reducers produce zero Redis commands and GeckoTerminal requests',async()=>{
   // A tripwire on the real adapter observes actual REST commands, even if a
   // future AI wrapper uses a configured Redis instance again.
   const original=redis.redisStore;
@@ -37,6 +37,7 @@ test('ten simulated minutes through real AI routes and local reducers produce ze
       const change=c.app.change.bind(c.app);
       c.app.change=(reducer,options)=>change(state=>reducer(options?.preserveGameplay?state:advanceGameplay(state,Date.now())),options);
       globalThis.fetch=async(url,options)=>{
+        if(String(url).startsWith('https://api.geckoterminal.com/'))assert.fail('Ordinary work reached GeckoTerminal');
         if(String(url).startsWith(fixtureRedis)){redisCommands++;assert.fail('Ordinary work reached Redis');}
         if(url==='/api/mindling/learn'){
           expected.push('learn');

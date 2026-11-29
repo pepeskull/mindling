@@ -11,6 +11,10 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'https://mindling.test'
 ADDRESS = 'So11111111111111111111111111111111111111112'
+MINT = '4FP2GRQS3WYPsZSE2dwaVzqkajrBpHcXyVSTVt83pump'
+# Rounded from the observed GeckoTerminal response in the pricing regression.
+UNITS = '139018540950'
+AMOUNT = '139018.540950'
 SESSION = 'a' * 48
 POINT = 12 * 60 * 1000
 BOOT = """
@@ -75,7 +79,7 @@ def run(browser, width):
                         account_prepared = True
                         return route.fulfill(status=409, json={'error': {'code': 'PAYMENT_ACCOUNT_PENDING'}})
                 return route.fulfill(json={'session': {'id': SESSION, 'cluster': 'mainnet',
-                    'address': ADDRESS, 'mint': ADDRESS, 'units': '19900000', 'decimals': 6,
+                    'address': ADDRESS, 'mint': MINT, 'units': UNITS, 'decimals': 6,
                     'expiresAt': now()+600000, 'reference': ADDRESS, 'payable': not body['recoverOnly']}})
             if action == 'payment-check':
                 checked += 1
@@ -83,7 +87,7 @@ def run(browser, width):
                     return route.fulfill(status=409, json={'error': {'code': 'PAYMENT_PENDING'}})
                 if checked == 2:
                     verified_receipt = {'id':SESSION,'version':2,'owner':owner,
-                        'mint':ADDRESS,'paymentSignature':'4'*88,'units':'19900000','slot':123,
+                        'mint':MINT,'paymentSignature':'4'*88,'units':UNITS,'slot':123,
                         'finalizedAt':now(),'creditedAt':now()}
                     return route.abort('connectionreset')
                 return route.fulfill(json={'receipt':verified_receipt,'sweep':'SUBMITTED' if checked==3 else 'FINALIZED'})
@@ -192,10 +196,11 @@ def run(browser, width):
     expect(dialog.get_by_role('status')).to_have_text('The MIND token account is being prepared. Try again once it finalizes.')
     expect(dialog.locator('[data-qr] svg')).to_have_count(0)
     dialog.get_by_role('button', name='Try again').click()
-    expect(dialog.get_by_text('19.900000 MIND')).to_be_visible()
+    expect(dialog.get_by_text(f'{AMOUNT} MIND')).to_be_visible()
+    expect(dialog.locator('[data-address]')).to_have_value(ADDRESS)
     expect(dialog.get_by_text('Sponsored network fee')).to_have_count(0)
     expect(dialog.locator('[data-qr] svg')).to_be_visible()
-    transfer_uri = f'solana:{ADDRESS}?amount=19.900000&spl-token={ADDRESS}&reference={ADDRESS}'
+    transfer_uri = f'solana:{ADDRESS}?amount={AMOUNT}&spl-token={MINT}&reference={ADDRESS}'
     assert page.evaluate("""async payload=>{
       const {default:qrcode}=await import('/src/preview/vendor/qrcode.js');
       const expected=qrcode(0,'M'); expected.addData(payload); expected.make();

@@ -10,7 +10,7 @@ import identityModule from '../src/server/payment/identity.cjs';
 import paymentModule from '../src/server/payment/payments.cjs';
 import runtimeModule from '../src/server/payment/runtime.cjs';
 import marketModule from '../src/server/payment/market-price.cjs';
-import pumpModule from '../src/server/payment/pump-market.cjs';
+import tokenAccounts from '../src/server/payment/token-accounts.cjs';
 import derivationModule from '../src/server/payment/derivation.cjs';
 import solanaModule from '../src/server/payment/solana.cjs';
 import * as solana from '@solana/kit';
@@ -19,7 +19,7 @@ import * as spl from '@solana-program/token';
 const {redisStore}=storeModule;
 const {authority,publicIdentity,signingMessage,sha256}=identityModule;
 const {encryption,payments,depositWallets}=paymentModule;
-const {marketPrice,quoteUnits,SOL_USD}=marketModule;
+const {marketPrice,quoteUnits}=marketModule;
 const {derivation,rootCommitment}=derivationModule;
 const seed='d1'.repeat(32),commitment=rootCommitment(Buffer.from(seed,'hex'));
 const derived=derivation(seed,commitment);
@@ -164,7 +164,7 @@ test('wallet bootstrap derives a permanent address without writing Redis and pre
   assert.equal(solana.getBase58Decoder().decode(recovered.subarray(32)),address);
   recovered.fill(0);
   const {chain}=mockChain();
-  const payment=serviceFor(store,chain,{now:()=>nowBase,price:priceAt(()=>nowBase)});
+  const payment=serviceFor(store,chain,{now:()=>nowBase,price:fixedPrice});
   assert.equal((await payment.open(previousOwner,{recoverOnly:true,recoveryId:legacyId})).address,address);
   const order=await payment.open(previousOwner);
   assert.equal(order.address,address);
@@ -181,7 +181,7 @@ function mockedResponse(){
   });
 }
 
-for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-2022',pumpModule.TOKEN_2022]]){
+for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-2022',tokenAccounts.TOKEN_2022]]){
   test('platform creates the '+label+' ATA and sweeps with the deposit as authority',async()=>{
     const makeKey=n=>solana.createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(32).fill(n),true);
     const [treasury,{address:mint},{address:blockhash}]=await Promise.all([1,3,4].map(makeKey));
@@ -191,7 +191,7 @@ for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-202
     const holding=(owner,amount)=>{
       const bytes=spl.getTokenEncoder().encode({mint,owner,amount,delegate:null,state:1,isNative:null,
         delegatedAmount:0,closeAuthority:null});
-      const raw=tokenProgram===pumpModule.TOKEN_2022?Buffer.concat([bytes,Buffer.from([2,7,0,0,0])]):bytes;
+      const raw=tokenProgram===tokenAccounts.TOKEN_2022?Buffer.concat([bytes,Buffer.from([2,7,0,0,0])]):bytes;
       return {owner:tokenProgram,data:[Buffer.from(raw).toString('base64'),'base64']};
     };
     const accounts=new Map();
@@ -240,75 +240,23 @@ for(const [label,tokenProgram] of [['SPL',spl.TOKEN_PROGRAM_ADDRESS],['Token-202
   });
 }
 
-async function publicMarket(now) {
-  const {pumpSnapshot,addresses,PUMP,SWAP,FEE,SOL,TOKEN_2022}=pumpModule;
-  const settings={graduation:'curve',lowLiquidity:false,stale:false,oracleStale:false,mismatch:false,usd:'10000000000',slot:10};
-  const mint=account, token=spl.TOKEN_PROGRAM_ADDRESS, keys=await addresses(mint,TOKEN_2022);
-  const supply=1_000_000_000_000_000n, reserve=30_000_000_000n;
-  const encode=solana.getAddressEncoder();
-  const accountFor=(owner,bytes,lamports=1)=>({owner,lamports,data:[Buffer.from(bytes).toString('base64'),'base64']});
-  const anchor=(length,discriminator)=>{
-    const value=Buffer.alloc(length);
-    Buffer.from(discriminator).copy(value);
-    return value;
-  };
-  const mintData=Buffer.alloc(234);
-  mintData.set(spl.getMintEncoder().encode({decimals:6,supply,isInitialized:true,freezeAuthority:null,mintAuthority:null}));
-  mintData[165]=1;
-  mintData.writeUInt16LE(18,166);mintData.writeUInt16LE(64,168);
-  const holding=(program,mint,owner,amount,native=null)=>{
-    const bytes=Buffer.from(spl.getTokenEncoder().encode({mint,owner,amount,delegate:null,state:1,
-      isNative:native,delegatedAmount:0n,closeAuthority:null}));
-    return accountFor(program,program===TOKEN_2022?Buffer.concat([bytes,Buffer.from([2,7,0,0,0])]):bytes);
-  };
-  const fees=anchor(109,[143,52,146,187,219,123,76,155]);
-  fees.writeUInt32LE(1,65);fees.writeBigUInt64LE(200n,93);
-  let snapshots=0;
-  const rpc=async(method,ids,options)=>{
-    if(method==='getBlockTime')return Math.floor(now()/1000)-(settings.stale?100:2);
-    assert.equal(method,'getMultipleAccounts');
-    assert.equal(options.commitment,'finalized');
-    assert.deepEqual(ids,[mint,keys.curve,keys.pool,keys.curveVault,keys.baseVault,keys.quoteVault,keys.curveFee,keys.swapFee,keys.swapGlobal]);
-    snapshots++;
-    const curve=anchor(115,[23,183,248,55,96,216,172,96]);
-    curve.writeBigUInt64LE(supply,8);curve.writeBigUInt64LE(reserve,16);
-    curve.writeBigUInt64LE(supply/2n,24);curve.writeBigUInt64LE(settings.lowLiquidity?10n:5_000_000_000n,32);
-    curve.writeBigUInt64LE(supply,40);
-    curve[48]=settings.graduation==='curve'?0:1;
-    const pool=anchor(261,[241,154,109,4,17,177,109,188]);
-    pool.set(encode.encode(keys.authority),11);pool.set(encode.encode(settings.mismatch?SOL:mint),43);
-    pool.set(encode.encode(SOL),75);pool.set(encode.encode(keys.baseVault),139);pool.set(encode.encode(keys.quoteVault),171);
-    pool.writeBigUInt64LE(supply/2n,203);
-    pool.writeBigUInt64LE(BigInt.asUintN(64,-5_000_000_000n),245);pool.writeBigUInt64LE((1n<<64n)-1n,253);
-    const global=anchor(57,[149,8,156,202,160,252,176,217]);
-    return {context:{slot:settings.slot},value:[
-      accountFor(TOKEN_2022,mintData),
-      accountFor(PUMP,curve,5_000_000_000),
-      settings.graduation==='pool'?accountFor(SWAP,pool):null,
-      holding(TOKEN_2022,mint,keys.curve,supply/2n),holding(TOKEN_2022,mint,keys.pool,supply),
-      holding(token,SOL,keys.pool,35_000_000_000n,2039280n),accountFor(FEE,fees),accountFor(FEE,fees),
-      accountFor(SWAP,global)
-    ]};
-  };
-  const fetcher=async url=>{
-    assert.equal(new URL(url).origin,'https://hermes.pyth.network');
-    return Response.json({parsed:[{id:SOL_USD,price:{price:settings.usd,conf:'1000000',expo:-8,
-      publish_time:Math.floor(now()/1000)-(settings.oracleStale?110:2)}}]});
-  };
-  return {settings,mint,tokenProgram:TOKEN_2022,mintAccount:accountFor(TOKEN_2022,mintData),holding,rpc,
-    snapshot:pumpSnapshot(rpc,now),fetcher,calls:()=>snapshots};
-}
+const liveMint='4FP2GRQS3WYPsZSE2dwaVzqkajrBpHcXyVSTVt83pump';
+const examplePrice='0.0000143146373599262618569057235212266015884347546042901670880938136';
+const geckoURL='https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/';
+const responseFor=token_prices=>Response.json({data:{type:'simple_token_price',attributes:{token_prices}}});
 
 test('payment HTTP fails closed with the default pin and restores new and legacy checkout with the correct v1 pin',async t=>{
   const {store,values,fetcher}=memoryRedis();
-  const market=await publicMarket(Date.now);
-  const {mint,tokenProgram}=market;
-  let priceRequests=0;
+  const mint=liveMint, tokenProgram=spl.TOKEN_PROGRAM_ADDRESS;
+  let priceRequests=0, price=examplePrice;
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     if(url==='https://redis.invalid')return fetcher(url,options);
-    assert.equal(new URL(url).origin,'https://hermes.pyth.network');
+    assert.equal(url,geckoURL+mint);
+    assert.equal(options.headers.Accept,'application/json;version=20230203');
+    assert.equal(options.redirect,'error');
+    assert(options.signal instanceof AbortSignal);
     priceRequests++;
-    return market.fetcher(url);
+    return responseFor({[mint]:price});
   });
 
   const owners=await Promise.all([createLocalIdentity(),createLocalIdentity()]);
@@ -321,16 +269,20 @@ test('payment HTTP fails closed with the default pin and restores new and legacy
   await store.change([legacyKey],()=>({writes:[legacy]}));
   const expected=derived.wallet(newOwner.fingerprint);
   expected.secret.fill(0);
+  const accountData=bytes=>({owner:tokenProgram,data:[Buffer.from(bytes).toString('base64'),'base64']});
+  const mintAccount=accountData(spl.getMintEncoder().encode({decimals:6,supply:1_000_000_000_000_000n,
+    isInitialized:true,freezeAuthority:null,mintAuthority:null}));
   const deposits=new Map();
   for(const address of [expected.address,legacy.address]){
     const [ata]=await spl.findAssociatedTokenPda({owner:address,mint,tokenProgram});
-    deposits.set(ata,market.holding(tokenProgram,mint,address,0n));
+    deposits.set(ata,accountData(spl.getTokenEncoder().encode({mint,owner:address,amount:0n,delegate:null,
+      state:spl.AccountState.Initialized,isNative:null,delegatedAmount:0n,closeAuthority:null})));
   }
-  const rpc=async (method,key,options)=>{
-    if(method==='getAccountInfo')return {value:key===mint?market.mintAccount:deposits.get(key)??null};
+  const rpc=async (method,key)=>{
+    if(method==='getAccountInfo')return {value:key===mint?mintAccount:deposits.get(key)??null};
     if(method==='getSlot')return 10;
-    assert(['getMultipleAccounts','getBlockTime'].includes(method),`Unexpected RPC method ${method}`);
-    return market.rpc(method,key,options);
+    if(method==='getSignaturesForAddress')return [];
+    assert.fail(`Unexpected RPC method ${method}`);
   };
   const treasurySeed=new Uint8Array(32).fill(11);
   const treasury=await solana.createKeyPairSignerFromPrivateKeyBytes(treasurySeed);
@@ -369,50 +321,70 @@ test('payment HTTP fails closed with the default pin and restores new and legacy
     assert.deepEqual(await call(handler,0,initialize),{status:200,
       body:{wallet:{address:expected.address,derivation:'derived-v1',pending:null}}});
   }
+  assert.equal(priceRequests,0);
   for(const [index,address] of [[0,expected.address],[1,legacy.address]]){
     const reply=await call(keyring,index,{action:'payment-open',address});
     assert.equal(reply.status,200,JSON.stringify(reply.body));
     const {session}=reply.body;
     assert.equal(session.address,address);
     assert.equal(session.payable,true);
-    assert.equal(session.units,'663333333334');
+    assert.equal(session.units,'139018540950');
     assert.match(session.reference,/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+    price='0.15';
+    const reused=await call(keyring,index,{action:'payment-open',address});
+    assert.deepEqual(reused,reply);
+    const unpaid=await call(keyring,index,{action:'payment-check',id:session.id});
+    assert.equal(unpaid.body.error.code,'PAYMENT_PENDING');
+    price=examplePrice;
   }
   assert.equal(priceRequests,2);
   assert.deepEqual(await store.get(legacyKey),legacy);
   assert.equal(await store.get('deposit:'+newOwner.fingerprint),null);
 });
 
-test('Pump.fun pre-graduation and canonical PumpSwap use exact integer units including the signed pool reserve adjustment',async()=>{
-  const {store,clock,tick}=await setup(),market=await publicMarket(clock);
-  const price=marketPrice({...market,now:clock});
-  const quote=()=>price(market.mint,6,market.tokenProgram);
-  const curve=await quote();
-  assert.equal(curve.freshUntil,nowBase+88000);
-  assert.equal(quoteUnits(curve,6),'663333333334');
-  assert.equal(quoteUnits({numerator:'300000000000',denominator:'1000000',decimals:6},6),'6633334');
-  tick(5000);market.settings.slot++;
-  market.settings.graduation='migrating';
-  await assert.rejects(quote(),{code:'MARKET_PRICE_UNAVAILABLE'});
-  market.settings.graduation='pool';
-  const pool=await quote();
-  assert.equal(quoteUnits(pool,6),'663333333334');
-  assert.equal(market.calls(),3);
-  market.settings.usd='12000000000';
-  assert.equal(quoteUnits(await quote(),6),'552777777778');
-  assert.equal(await store.get('market:pump:'+market.mint),null);
+test('GeckoTerminal quote calculation preserves decimal and scientific prices and rounds upward in token units',()=>{
+  for(const [price,decimals,expected] of [
+    [examplePrice,6,'139018540950'],['0.10',6,'19900000'],['0.3',6,'6633334'],
+    ['3',0,'1'],['1',2,'199'],['1.99E+0',8,'100000000'],
+    ['2e-7',6,'9950000000000'],['2e-10',9,'9950000000000000000'],
+    ['100e2',6,'199'],['10.1',2,'20']
+  ])assert.equal(quoteUnits(price,decimals),expected);
+  for(const [price,decimals] of [
+    ['1e-20',9],['1',10],['1',-1],['1',1.5],['0',6],['0.0e3',6],
+    ['-1',6],['Infinity',6],['NaN',6],['1e',6],['1e99999',6],[0.1,6],[null,6]
+  ])assert.throws(()=>quoteUnits(price,decimals),{code:'MARKET_PRICE_UNAVAILABLE'});
 });
 
-test('stale snapshots, stale SOL feed, wrong pool mint and insufficient real depth cannot make a quote',async()=>{
-  for(const settings of [{stale:true},{oracleStale:true},{lowLiquidity:true},{graduation:'pool',mismatch:true}]){
-    const {store,clock}=await setup(),market=await publicMarket(clock);
-    Object.assign(market.settings,settings);
-    await assert.rejects(marketPrice({...market,now:clock})(market.mint,6,market.tokenProgram),{code:'MARKET_PRICE_UNAVAILABLE'});
-    assert.equal(await store.get('market:pump:'+market.mint),null);
+test('GeckoTerminal rejects a missing exact mint, malformed prices, HTTP errors and transport failure',async()=>{
+  for(const mock of [
+    ()=>responseFor({[liveMint.toLowerCase()]:examplePrice}),
+    ()=>responseFor({}),
+    ()=>responseFor({[liveMint]:null}),
+    ()=>responseFor({[liveMint]:1}),
+    ()=>responseFor({[liveMint]:'malformed'}),
+    ()=>responseFor({[liveMint]:'0'}),
+    ()=>responseFor({[liveMint]:'-1'}),
+    ()=>Response.json({data:[]}),
+    ()=>new Response('{'),
+    ()=>new Response('',{status:429}),
+    ()=>new Response('',{status:503}),
+    ()=>{throw new Error('offline');},
+    ()=>{throw new DOMException('timeout','TimeoutError');}
+  ]){
+    let calls=0;
+    await assert.rejects(marketPrice(liveMint,6,{fetcher:async (url,options)=>{
+      assert.equal(url,geckoURL+liveMint);
+      assert(options.signal instanceof AbortSignal);
+      calls++;
+      return mock();
+    }}),{code:'MARKET_PRICE_UNAVAILABLE',status:503});
+    assert.equal(calls,1);
   }
+  await assert.rejects(marketPrice('invalid',6,{fetcher:()=>assert.fail('invalid mint reached API')}),
+    {code:'MARKET_PRICE_UNAVAILABLE'});
 });
 
-const priceAt=clock=>async mint=>({mint,asOf:clock(),freshUntil:clock()+60000,numerator:'100000000000',denominator:'1000000',decimals:6});
+const fixedPrice=async ()=>'19900000';
 const browserSignature='4'.repeat(88);
 function receiptFor(owner,id,extra={}){
   return {version:2,id,owner,paymentSignature:browserSignature,slot:12,
@@ -422,7 +394,8 @@ function receiptFor(owner,id,extra={}){
 test('one active quote is signed, immutable, and works without sponsorship or a checkout fee guard',async()=>{
   const {store,clock,tick,values}=await setup(),owner=own.fingerprint;
   const {chain,allow}=mockChain();
-  const payment=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  let priceCalls=0;
+  const payment=serviceFor(store,chain,{now:clock,price:async ()=>{priceCalls++;return fixedPrice();}});
   // Old finance records must have no effect.
   await store.change(['financial-sponsor','financial-control'],()=>({writes:[{today:999999999},{state:'PAUSED'}]}));
   const session=await payment.open(owner);
@@ -438,14 +411,17 @@ test('one active quote is signed, immutable, and works without sponsorship or a 
   const verified=await payment.check(owner,session.id);
   assert.equal(verified.receipt.owner,owner);
   assert.equal(verified.sweep,'SUBMITTED');
+  assert.equal(priceCalls,1);
   await assert.rejects(payment.open(owner),{code:'PAYMENT_SESSION_ACTIVE'});
   tick(600000);
   const next=await payment.open(owner);
   assert.equal(next.address,session.address);
   assert.notEqual(next.id,session.id);
+  assert.equal(priceCalls,2);
   const prior=await payment.open(owner,{recoverOnly:true,recoveryId:session.id});
   assert.equal(prior.payable,false);
   assert.deepEqual((await payment.check(owner,session.id)).receipt,verified.receipt);
+  assert.equal(priceCalls,2);
   assert.equal([...values.keys()].filter(key=>key.includes(':deposit:')).length,0);
 });
 
@@ -456,7 +432,7 @@ test('an unavailable price issues no quote and a missing ATA gates the deposit u
   let priceAvailable=false,ready=false,builds=0;
   const price=async mint=>{
     if(!priceAvailable)throw storeModule.failure('MARKET_PRICE_UNAVAILABLE',503);
-    return priceAt(clock)(mint);
+    return fixedPrice();
   };
   chain.recipientExists=async()=>ready;
   chain.prepareRecipient=async()=>{
@@ -497,7 +473,7 @@ test('an unavailable price issues no quote and a missing ATA gates the deposit u
 
 test('array actions, client-supplied amounts and another quote’s transaction cannot change a credit',async()=>{
   const {store,clock,tick}=await setup(),owner=own.fingerprint,{chain,allow}=mockChain();
-  const payment=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const payment=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const handler=paymentHandler({runtime:async()=>({auth:{verify:async()=>own},payment:()=>payment})});
   const session=await payment.open(owner);
   for(const body of [{action:['payment-check'],id:session.id},
@@ -515,7 +491,7 @@ test('array actions, client-supplied amounts and another quote’s transaction c
 
 test('unknown recipient creation cannot sign another transaction or display a payable quote',async()=>{
   const {store,clock}=await setup(),{chain}=mockChain(),owner=own.fingerprint;
-  const service=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const service=serviceFor(store,chain,{now:clock,price:fixedPrice});
   let builds=0;
   chain.recipientExists=async()=>false;
   chain.prepareRecipient=async()=>{builds++;return {signature:'first-ata',transaction:'wire'};};
@@ -529,7 +505,7 @@ test('unknown recipient creation cannot sign another transaction or display a pa
 
 test('a real fee shortage after verification leaves the receipt and a specific sweep notice',async()=>{
   const {store,clock}=await setup(),{chain,allow}=mockChain(),owner=own.fingerprint;
-  const payment=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const payment=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const order=await payment.open(owner);
   allow();
   const build=chain.sweep;
@@ -552,7 +528,7 @@ test('parallel checks issue one receipt and await an interrupted sweep recoverab
   let reached;
   const broadcasting=new Promise(resolve=>reached=resolve);
   chain.submit=async signed=>{sent.push(signed);reached();await sentGate;throw Error('Lost outcome');};
-  const payment=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const payment=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const session=await payment.open(owner);
   await assert.rejects(payment.check(owner,session.id),{code:'PAYMENT_PENDING'});
   allow();
@@ -570,7 +546,7 @@ test('parallel checks issue one receipt and await an interrupted sweep recoverab
   assert.equal(sent.length,2);
   assert.deepEqual(sent[0],sent[1]);
   await assert.rejects(payment.check(id('wrong owner'),session.id),{code:'PAYMENT_NOT_FOUND'});
-  const restarted=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const restarted=serviceFor(store,chain,{now:clock,price:fixedPrice});
   finalize();
   const recovered=await restarted.check(owner,session.id);
   assert.equal(recovered.sweep,'FINALIZED');
@@ -584,7 +560,7 @@ test('an ambiguous signed sweep never creates replacement bytes before finalized
   let builds=0;
   const original=chain.sweep;
   chain.sweep=async row=>{builds++;return original(row);};
-  const service=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const service=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const order=await service.open(owner);
   allow();
   await service.check(owner,order.id);
@@ -599,7 +575,7 @@ test('an ambiguous signed sweep never creates replacement bytes before finalized
 
 test('historic receipt is revalidated from its payment journal without reading historic Energy',async()=>{
   const {store,clock}=await setup(),owner=own.fingerprint,{chain}=mockChain();
-  const payment=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const payment=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const session=await payment.open(owner),eventKey='financial-event:credit:'+session.id;
   const energyRevision=17,old=receiptFor(owner,session.id);
   delete old.version;
@@ -753,7 +729,7 @@ test('an already issued legacy Solana Pay transaction still verifies without the
 
 test('a prior completed legacy payment with no work record never creates another sweep',async()=>{
   const {store,clock}=await setup(),owner=own.fingerprint,{chain}=mockChain();
-  const service=serviceFor(store,chain,{now:clock,price:priceAt(clock)});
+  const service=serviceFor(store,chain,{now:clock,price:fixedPrice});
   const order=await service.open(owner),eventKey='financial-event:credit:'+order.id;
   const receipt=receiptFor(owner,order.id);
   const event={key:eventKey,type:'CREDITED',id:order.id,owner,mint:receipt.mint,units:receipt.units,

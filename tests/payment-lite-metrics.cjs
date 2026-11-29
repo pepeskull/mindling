@@ -81,9 +81,7 @@ const chain={cluster:'mainnet',mintAddress:address,mintInfo:async()=>({mint:addr
 async function run(){
   const keys=encryption(seed),derived=derivation(seed,rootCommitment(Buffer.from(seed,'hex')));
   const deposit=depositWallets(store,keys,derived),auth=authority(store,()=>time);
-  const payment=payments(store,chain,derived,{now:()=>time,deposit,price:async mint=>({
-    mint,asOf:time,freshUntil:time+60000,numerator:'100000000000',denominator:'1000000',decimals:6
-  })});
+  const payment=payments(store,chain,derived,{now:()=>time,deposit,price:async ()=>'19900000'});
   const runtime=async()=>({store,auth,payment:()=>payment,deposit});
   const local=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const identity=publicIdentity(local.publicKey.export({format:'jwk'}));

@@ -1,71 +1,41 @@
 'use strict';
 
 const {failure}=require('./store.cjs');
-const SOL_USD='ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d';
-const USD_SCALE=10n**12n;
-const USD_PRICE=199n*USD_SCALE/100n;
-const LAMPORTS=10n**9n;
-const MAX_AGE=90000;
+const PRICE_URL='https://api.geckoterminal.com/api/v2/simple/networks/solana/token_price/';
+const USD_CENTS=199n;
 const U64_MAX=(1n<<64n)-1n;
 const unavailable=()=>failure('MARKET_PRICE_UNAVAILABLE',503);
-const ceil=(numerator,denominator)=>(numerator+denominator-1n)/denominator;
-
-async function solPrice(fetcher,time){
-  const response=await fetcher('https://hermes.pyth.network/v2/updates/price/latest?ids%5B%5D='+SOL_USD,{
-    headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(4500)
-  });
-  if(!response.ok)throw unavailable();
-  const rows=(await response.json()).parsed;
-  if(rows?.length!==1||rows[0].id!==SOL_USD)throw unavailable();
-  const {price,conf,expo,publish_time}=rows[0].price??{};
-  if(!/^\d{1,20}$/.test(price)||!/^\d{1,20}$/.test(conf)||!Number.isInteger(expo)||expo<-12||expo>0||
-    !Number.isSafeInteger(publish_time)||publish_time*1000>time+5000||publish_time*1000<=time-MAX_AGE)throw unavailable();
-  const value=BigInt(price);
-  if(value<=0n||BigInt(conf)*100n>value)throw unavailable();
-  return {value:value*10n**BigInt(expo+12),asOf:publish_time*1000};
-}
-
-function referencePrice(market,oracle){
-  const {base,quote,executableBase,executableQuote,feeBps}=market;
-  if(base<=0n||quote<=0n||executableBase<=0n||executableQuote<=0n||feeBps<0n||feeBps>300n)throw unavailable();
-  const depth=ceil(USD_PRICE*LAMPORTS,oracle.value);
-  if(depth<=0n||depth>U64_MAX||executableQuote<depth)throw unavailable();
-  const spot=depth*base/quote;
-  // Check both directions against the live reserve formula and actual token
-  // availability. The fee ceiling includes all configured SOL fee tiers.
-  const net=depth*10000n/(10000n+feeBps)-3n;
-  if(!spot||net<=0n)throw unavailable();
-  const buy=net*base/(quote+net);
-  const grossSell=spot*quote/(base+spot);
-  const sell=grossSell-ceil(grossSell*feeBps,10000n)-3n;
-  if(buy>executableBase||grossSell>executableQuote||buy*100n<spot*95n||sell*100n<depth*95n)throw unavailable();
-  return {
-    numerator:String(oracle.value*quote),denominator:String(LAMPORTS*base)
-  };
-}
-
-function marketPrice({snapshot,fetcher=fetch,now=Date.now}={}) {
-  return async (mint,decimals,tokenProgram)=>{
-    try{
-      const [market,oracle]=await Promise.all([snapshot(mint,decimals,tokenProgram),solPrice(fetcher,now())]);
-      const time=now(),asOf=Math.min(market.asOf,oracle.asOf);
-      if(market.mint!==mint||market.decimals!==decimals||!Number.isSafeInteger(asOf)||asOf<=time-MAX_AGE)throw unavailable();
-      const quote={mint,decimals,freshUntil:asOf+MAX_AGE,...referencePrice(market,oracle)};
-      quoteUnits(quote,decimals);
-      return quote;
-    }catch{throw unavailable();}
-  };
-}
 
 function quoteUnits(price,decimals) {
-  if(!Number.isSafeInteger(decimals)||decimals<0||decimals>9)throw unavailable();
-  if(price?.decimals!==decimals||!/^\d{1,50}$/.test(price.numerator)||!/^\d{1,50}$/.test(price.denominator))
+  if(!Number.isInteger(decimals)||decimals<0||decimals>9||typeof price!=='string'||price.length>256)
     throw unavailable();
-  const divisor=BigInt(price.numerator),multiplier=BigInt(price.denominator);
-  if(divisor<=0n||multiplier<=0n)throw unavailable();
-  const units=ceil(USD_PRICE*multiplier,divisor);
+  const match=/^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d{1,3}))?$/.exec(price);
+  if(!match)throw unavailable();
+  const [,whole,fraction='',exponent='0']=match;
+  let divisor=BigInt(whole+fraction);
+  if(!divisor)throw unavailable();
+  // Divide the $1.99 price in cents by the decimal USD price, in token base units.
+  const scale=BigInt(decimals+fraction.length-2)-BigInt(exponent);
+  const numerator=scale>=0n?USD_CENTS*10n**scale:USD_CENTS;
+  if(scale<0n)divisor*=10n**(-scale);
+  const units=(numerator+divisor-1n)/divisor;
   if(units>U64_MAX)throw unavailable();
   return String(units);
 }
 
-module.exports={marketPrice,quoteUnits,SOL_USD};
+async function marketPrice(mint,decimals,{fetcher=fetch}={}) {
+  if(typeof mint!=='string'||!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint))throw unavailable();
+  try{
+    const response=await fetcher(PRICE_URL+mint,{
+      headers:{Accept:'application/json;version=20230203'},
+      redirect:'error',signal:AbortSignal.timeout(4500)
+    });
+    if(!response.ok)throw unavailable();
+    // This endpoint supplies prices as decimal strings without per-price timestamps.
+    const prices=(await response.json())?.data?.attributes?.token_prices;
+    if(!prices||!Object.hasOwn(prices,mint))throw unavailable();
+    return quoteUnits(prices[mint],decimals);
+  }catch{throw unavailable();}
+}
+
+module.exports={marketPrice,quoteUnits};
