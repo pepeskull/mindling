@@ -1,12 +1,10 @@
 'use strict';
-const {createCipheriv,createDecipheriv,randomBytes,hkdfSync} = require('node:crypto');
+const {createDecipheriv,randomBytes,hkdfSync} = require('node:crypto');
 const {failure} = require('./store.cjs');
 const {sha256}=require('./identity.cjs');
 const {marketPrice,quoteUnits} = require('./market-price.cjs');
-const {CONTROL,SPONSOR,requireOpen,reserveSponsor}=require('./financial-control.cjs');
 
 const SESSION_ID=/^[a-f0-9]{48}$/;
-const ACCOUNT=/^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const QUOTE_MS=10*60000;
 const sessionKey=id=>{
   if (typeof id!=='string'||!SESSION_ID.test(id)) throw failure('INVALID_PAYMENT_SESSION',400);
@@ -18,67 +16,69 @@ const equalOwner=(session,owner)=>{
   if (!session||session.owner!==owner) throw failure('PAYMENT_NOT_FOUND',404);
 };
 
-function encryption(material,purpose='deposit') {
-  // One environment variable can hold a versioned keyring for rotation.
+function encryption(material) {
   const keys=typeof material==='string'&&material.startsWith('{')?JSON.parse(material):{v1:material};
   const versions=Object.keys(keys);
-  if (!versions.length || versions.some(version=>!/^v[1-9]\d{0,4}$/.test(version) ||
-    !/^[a-fA-F0-9]{64}$/.test(keys[version]||''))) throw failure('ENCRYPTION_UNAVAILABLE',503);
-  const version=versions.sort((a,b)=>Number(b.slice(1))-Number(a.slice(1)))[0];
-  const aad=session=>Buffer.from(JSON.stringify(['mindling-mainnet',purpose,session.id,session.owner,session.address,session.mint]));
-  const key=id=>Buffer.from(hkdfSync('sha256',Buffer.from(keys[id],'hex'),'mindling-energy-v1',purpose,32));
-  return {
-    seal(secret,session) {
-      const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key(version),iv);
-      cipher.setAAD(aad(session));
-      const ciphertext=Buffer.concat([cipher.update(secret),cipher.final()]);
-      return {version,iv:iv.toString('hex'),tag:cipher.getAuthTag().toString('hex'),ciphertext:ciphertext.toString('hex')};
-    },
-    open(session) {
-      const {version,iv,tag,ciphertext}=session.sealed;
-      if (!keys[version]) throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
-      const decipher=createDecipheriv('aes-256-gcm',key(version),Buffer.from(iv,'hex'));
-      decipher.setAAD(aad(session));
-      decipher.setAuthTag(Buffer.from(tag,'hex'));
-      return Buffer.concat([decipher.update(Buffer.from(ciphertext,'hex')),decipher.final()]);
-    }
-  };
+  if(!versions.length||versions.some(version=>!/^v[1-9]\d{0,4}$/.test(version)||
+    !/^[a-fA-F0-9]{64}$/.test(keys[version]||'')))throw failure('ENCRYPTION_UNAVAILABLE',503);
+  return {open(session){
+    const {version,iv,tag,ciphertext}=session.sealed;
+    if(!keys[version])throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
+    const aad=Buffer.from(JSON.stringify(['mindling-mainnet','deposit',session.id,session.owner,session.address,session.mint]));
+    const key=hkdfSync('sha256',Buffer.from(keys[version],'hex'),'mindling-energy-v1','deposit',32);
+    const decipher=createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'hex'));
+    decipher.setAAD(aad);
+    decipher.setAuthTag(Buffer.from(tag,'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(ciphertext,'hex')),decipher.final()]);
+  }};
 }
 
 const checkoutKey=owner=>'checkout:'+owner;
 const depositKey=owner=>'deposit:'+owner;
 const pendingId=active=>SESSION_ID.test(active?.id||'')?active.id:null;
 
-function depositWallets(store,keys,generate=()=>require('./solana.cjs').randomDeposit()) {
-  const validate=(row,owner)=>{
-    if(!row||row.owner!==owner||row.id!==depositKey(owner)||!ACCOUNT.test(row.address)||!row.sealed)
-      throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
+function depositWallets(store,keys,derived) {
+  async function legacyFor(owner,legacyId,existing){
+    let row=existing===undefined?await store.get(depositKey(owner)):existing;
+    if(!row&&legacyId)row=await store.get(sessionKey(legacyId));
+    if(!row)return null;
+    equalOwner(row,owner);
+    if(!row.sealed)throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
     return row;
-  };
-  async function ensure(owner) {
-    const wallet=depositKey(owner),checkout=checkoutKey(owner);
-    for(let attempt=0;attempt<3;attempt++){
-      const [existing,active]=await store.getMany([wallet,checkout]);
-      if(existing)return {address:validate(existing,owner).address,pending:pendingId(active)};
-      const legacy=active?.id?await store.get(sessionKey(active.id)):null;
-      if(active?.id){equalOwner(legacy,owner);}
-      if(legacy&&!legacy.sealed)throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
-      const source=legacy?{address:legacy.address,secret:keys.open(legacy)}:await generate();
-      const record={id:wallet,owner,address:source.address};
-      try {record.sealed=keys.seal(source.secret,record);validate(record,owner);}
-      finally {source.secret.fill(0);}
-      const result=await store.change([wallet,checkout],([saved,current])=>{
-        if(saved)return {result:{address:validate(saved,owner).address,pending:pendingId(current)}};
-        if(current?.id!==active?.id)return {result:null};
-        return {writes:[record,current],result:{address:record.address,pending:pendingId(current)}};
-      });
-      if(result)return result;
-    }
-    throw failure('LEDGER_BUSY',503);
   }
-  async function secretFor(session,wallet) {
-    const row=session.sealed?session:validate(wallet??await store.get(depositKey(session.owner)),session.owner);
-    if(row.address!==session.address)throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
+  async function resolve(owner,active,existing,expected){
+    const legacyId=active?.legacyWalletId??(!active?.quoteVersion?active?.id:null);
+    // Older wallet-by-quote storage predates the reusable deposit row.
+    const legacy=await legacyFor(owner,legacyId,existing);
+    let address,kind,source;
+    if(legacy){
+      address=legacy.address;
+      kind='legacy';
+      source=legacy.id===depositKey(owner)?null:legacy.id;
+    }else{
+      const wallet=derived.wallet(owner);
+      wallet.secret.fill(0);
+      address=wallet.address;
+      kind='derived-v1';
+      source=null;
+    }
+    if(expected!==undefined&&expected!==address)throw failure('DEPOSIT_KEY_MISMATCH',503);
+    return {address,kind,source};
+  }
+  async function ensure(owner,expected) {
+    const [existing,active]=await store.getMany([depositKey(owner),checkoutKey(owner)]);
+    const {address,kind}=await resolve(owner,active,existing,expected);
+    return {address,derivation:kind,pending:pendingId(active)};
+  }
+  async function secretFor(session) {
+    if(session.walletKind==='derived-v1'){
+      const wallet=derived.wallet(session.owner);
+      if(wallet.address===session.address)return wallet.secret;
+      wallet.secret.fill(0);
+      throw failure('DEPOSIT_KEY_MISMATCH',503);
+    }
+    const row=session.sealed?session:await legacyFor(session.owner,session.legacyWalletId);
+    if(!row||row.address!==session.address)throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
     let secret;
     try{
       secret=keys.open(row);
@@ -91,79 +91,119 @@ function depositWallets(store,keys,generate=()=>require('./solana.cjs').randomDe
       throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
     }
   }
-  return {ensure,secretFor,addressFor:(owner,row)=>validate(row,owner).address};
+  return {ensure,resolve,secretFor};
 }
 
-function payments(store,chain,keys,{now=Date.now,price=marketPrice(store,{now,snapshot:chain.marketSnapshot}),deposit=depositWallets(store,keys)}={}) {
+function payments(store,chain,derived,{now=Date.now,price=marketPrice({now,snapshot:chain.marketSnapshot}),deposit}={}) {
   if(chain.cluster!=='mainnet')throw failure('PAYMENT_UNAVAILABLE',503);
-  const visible=row=>({id:row.id,cluster:chain.cluster,address:row.address,mint:row.mint,decimals:row.decimals,
-    units:row.units,createdAt:row.createdAt,expiresAt:row.expiresAt,receipt:row.receipt??null,
-    direct:Number.isSafeInteger(row.issuedSlot)});
-  async function open(owner,{recoverOnly=false,recoveryId}={}){
-    const activeKey=checkoutKey(owner),global='checkout-global';
-    const [active,wallet,control,tally]=await store.getMany([activeKey,depositKey(owner),CONTROL,SPONSOR]);
-    const id=recoverOnly&&recoveryId?recoveryId:active?.id;
-    const row=id?await store.get(sessionKey(id)):null;
-    if(id)equalOwner(row,owner);
-    if(recoverOnly){
-      equalOwner(row,owner);
-      return {...visible(row),payable:false,sponsored:false};
-    }
-    const session=row&&row.expiresAt>now()?row:null;
-    if(session?.receipt)throw failure('PAYMENT_SESSION_ACTIVE');
-    requireOpen(control);
-    if(session&&chain.mintAddress&&session.mint!==chain.mintAddress)throw failure('PAYMENT_MINT_CHANGED',503);
-    const walletAddress=wallet?deposit.addressFor(owner,wallet):(await deposit.ensure(owner)).address;
-    const scope=session??{owner,address:walletAddress};
-    (await deposit.secretFor(scope,wallet)).fill(0);
-    reserveSponsor(tally,await chain.sponsorEstimate(),now());
-    if(session)return {...visible(session),payable:session.expiresAt>now(),sponsored:true};
+  const visible=(row,payable=false)=>({id:row.id,cluster:chain.cluster,address:row.address,mint:row.mint,
+    decimals:row.decimals,units:row.units,expiresAt:row.expiresAt,receipt:row.receipt??null,
+    reference:payable?row.reference:null,payable});
 
-    await store.rate('payment-session-attempt:'+owner,6,60);
-    await store.rate('payment-session-attempt-global',30,60);
-    const {mint,decimals,tokenProgram}=await chain.mintInfo();
-    const [quote,issuedSlot]=await Promise.all([price(mint,decimals,tokenProgram),chain.finalizedSlot()]);
-    const createdAt=now(),expiresAt=createdAt+QUOTE_MS;
-    if(quote.mint!==mint||quote.freshUntil<=createdAt)throw failure('MARKET_PRICE_UNAVAILABLE',503);
-    const next={id:randomBytes(24).toString('hex'),owner,...await chain.depositTarget(walletAddress,tokenProgram),
-      mint,decimals,tokenProgram,units:quoteUnits(quote,decimals),issuedSlot,createdAt,expiresAt};
-    return store.change([activeKey,global,sessionKey(next.id),CONTROL],([current,total,taken,approval])=>{
-      requireOpen(approval);
-      if(taken||current?.id!==active?.id||current?.expiresAt>createdAt)throw failure('PAYMENT_SESSION_ACTIVE');
-      const day=Math.floor(createdAt/86400000);
-      const count=current?.day===day?current.count:0,all=total?.day===day?total.count:0;
-      if(count>=3||all>=100)throw failure('PAYMENT_RATE_LIMIT',429);
-      return {writes:[{id:next.id,day,count:count+1,expiresAt},{day,count:all+1},next,approval],
-        result:{...visible(next),payable:true,sponsored:true}};
-    });
-  }
-  async function wallet(id,account){
-    if(typeof account!=='string'||!ACCOUNT.test(account))throw failure('INVALID_WALLET',400);
-    const key=sessionKey(id),[row,control]=await store.getMany([key,CONTROL]);
-    const checked=payment=>{
-      if(!payment||payment.receipt||payment.expiresAt<=now())throw failure('PAYMENT_SESSION_EXPIRED',410);
-      if(payment.signed&&payment.account!==account)throw failure('PAYMENT_ACCOUNT_LOCKED');
-    };
-    requireOpen(control);checked(row);
-    (await deposit.secretFor(row)).fill(0);
-    const reply=signed=>({transaction:signed.transaction,message:'Play Mindling · $1.99 Energy top-up'});
-    if(row.signed){
-      if(!await chain.canSubmit(row.signed))throw failure('PAYMENT_BLOCKHASH_EXPIRED',410);
-      return reply(row.signed);
+  async function hydrate(row){
+    if(row.quoteVersion!==1)return row;
+    const {quoteSeal,receipt,sweep,...quote}=row;
+    let address;
+    if(quote.walletKind==='derived-v1'){
+      const wallet=derived.wallet(quote.owner);
+      address=wallet.address;
+      wallet.secret.fill(0);
+    }else{
+      const active={quoteVersion:1,legacyWalletId:quote.legacyWalletId};
+      const wallet=await deposit.resolve(quote.owner,active);
+      if(wallet.kind!=='legacy')throw failure('DEPOSIT_KEY_UNAVAILABLE',503);
+      address=wallet.address;
     }
-    await store.rate('sponsor-wallet:'+account,4,86400);
-    const signed=await chain.checkout(row,account);
-    if(!await chain.canSubmit(signed))throw failure('PAYMENT_BLOCKHASH_EXPIRED',410);
-    const saved=await store.change([key,CONTROL,SPONSOR],([payment,approval,tally])=>{
-      requireOpen(approval);checked(payment);
-      if(payment.signed)return {result:payment.signed};
-      const reserved=reserveSponsor(tally,signed,now());
-      payment.account=account;
-      payment.signed=signed;
-      return {writes:[payment,approval,reserved],result:signed};
+    if(derived.signQuote(quote,address)!==quoteSeal)throw failure('PAYMENT_QUOTE_INVALID',409);
+    const {ata}=await chain.depositTarget(address,quote.tokenProgram,quote.reference);
+    return {...quote,address,ata,transferRequest:true,receipt,sweep};
+  }
+
+  async function recipient(target,tokenProgram){
+    const key='ata-create:'+sha256(target.ata);
+    const [existing,ready]=await Promise.all([store.get(key),chain.recipientExists(target,tokenProgram)]);
+    async function forget(job){
+      if(job)await store.forgetRecipient(key,job);
+    }
+    if(ready){await forget(existing);return;}
+    let job=existing;
+    if(job){
+      const status=await chain.sweepStatus(job.signed);
+      if(status==='FINALIZED'){
+        if(!await chain.recipientExists(target,tokenProgram))throw failure('PAYMENT_ACCOUNT_REVIEW',503);
+        await forget(job);
+        return;
+      }
+      if(status==='UNKNOWN'||status==='FAILED'&&job.attempts>=3)throw failure('PAYMENT_ACCOUNT_REVIEW',503);
+      if(status==='FAILED')job={...job,replace:true};
+    }
+    if(!job||job.replace){
+      const signed=await chain.prepareRecipient(target,tokenProgram);
+      // Bound actual new rent-bearing submissions across authenticated identities.
+      await store.rate('payment-ata-create',100,86400);
+      job=await store.change([key],([current])=>{
+        if(current?.signed.signature!==job?.signed.signature)return {result:current};
+        const next={signed,attempts:(current?.attempts??0)+1,broadcasts:0};
+        return {writes:[next],result:next};
+      });
+    }
+    if(job&&await chain.canSubmit(job.signed)){
+      const reserved=await store.change([key],([current])=>{
+        if(current?.signed.signature!==job.signed.signature||current.broadcasts>=3)return {result:null};
+        const next={...current,broadcasts:current.broadcasts+1};
+        return {writes:[next],result:next};
+      });
+      if(reserved){
+        await chain.submit(reserved.signed);
+        job=reserved;
+      }
+    }
+    if(!await chain.recipientExists(target,tokenProgram))throw failure('PAYMENT_ACCOUNT_PENDING',409);
+    await forget(job);
+  }
+
+  async function open(owner,{recoverOnly=false,recoveryId,expectedAddress}={}){
+    const activeKey=checkoutKey(owner);
+    const [active,existing]=await store.getMany([activeKey,depositKey(owner)]);
+    const id=recoverOnly&&recoveryId?recoveryId:active?.id;
+    const stored=id?await store.get(sessionKey(id)):null;
+    if(id)equalOwner(stored,owner);
+    if(recoverOnly){
+      equalOwner(stored,owner);
+      return visible(await hydrate(stored));
+    }
+    const wallet=await deposit.resolve(owner,active,existing,expectedAddress);
+    if(wallet.kind==='legacy'){
+      (await deposit.secretFor({owner,address:wallet.address,legacyWalletId:wallet.source})).fill(0);
+    }
+    if(stored&&stored.expiresAt>now()){
+      if(stored.receipt)throw failure('PAYMENT_SESSION_ACTIVE');
+      const row=await hydrate(stored);
+      if(row.address!==wallet.address)throw failure('DEPOSIT_KEY_MISMATCH',503);
+      if(row.mint!==chain.mintAddress)throw failure('PAYMENT_MINT_CHANGED',503);
+      // Older quotes remain checkable with their original attribution rules.
+      if(stored.quoteVersion!==1)return visible(row);
+      await recipient(row,row.tokenProgram);
+      return visible(row,row.expiresAt>now());
+    }
+
+    const {mint,decimals,tokenProgram}=await chain.mintInfo();
+    const target=await chain.depositTarget(wallet.address,tokenProgram);
+    // A missing release pin must not trigger a treasury transaction.
+    derived.requireRoot();
+    const valuation=await price(mint,decimals,tokenProgram);
+    await recipient(target,tokenProgram);
+    const issuedSlot=await chain.finalizedSlot();
+    const createdAt=now(),expiresAt=createdAt+QUOTE_MS;
+    if(valuation.mint!==mint||valuation.freshUntil<=createdAt)throw failure('MARKET_PRICE_UNAVAILABLE',503);
+    const quote={quoteVersion:1,id:randomBytes(24).toString('hex'),owner,mint,decimals,tokenProgram,units:quoteUnits(valuation,decimals),
+      issuedSlot,reference:target.reference,createdAt,expiresAt,walletKind:wallet.kind,legacyWalletId:wallet.source};
+    const row={...quote,quoteSeal:derived.signQuote(quote,wallet.address)};
+    return store.change([activeKey,sessionKey(quote.id)],([current,taken])=>{
+      if(taken||current?.id!==active?.id||current?.expiresAt>createdAt)throw failure('PAYMENT_SESSION_ACTIVE');
+      return {writes:[{id:quote.id,expiresAt,quoteVersion:1,legacyWalletId:wallet.source},row],
+        result:visible({...quote,address:wallet.address},true)};
     });
-    if(saved!==signed&&!await chain.canSubmit(saved))throw failure('PAYMENT_BLOCKHASH_EXPIRED',410);
-    return reply(saved);
   }
 
   // Existing signature claims remain the authority for both generations.
@@ -229,13 +269,12 @@ function payments(store,chain,keys,{now=Date.now,price=marketPrice(store,{now,sn
     try{signed=await chain.sweep(row,secret);}
     finally{secret.fill(0);}
     if(!await chain.canSubmit(signed))return 'PENDING';
-    const staged=await store.change([key,SPONSOR],([payment,tally])=>{
+    const staged=await store.change([key],([payment])=>{
       const current=payment.sweep;
       if(current.state!=='PENDING'||current.signed||current.attempts!==attempt.attempts)
         return {result:false};
-      const reserved=reserveSponsor(tally,signed,now());
       payment.sweep={state:'SUBMITTED',attempts:current.attempts+1,broadcasts:1,signed};
-      return {writes:[payment,reserved],result:true};
+      return {writes:[payment],result:true};
     });
     if(!staged)return 'PENDING';
     await chain.submit(signed);
@@ -259,8 +298,9 @@ function payments(store,chain,keys,{now=Date.now,price=marketPrice(store,{now,sn
 
   async function check(owner,id){
     const key=sessionKey(id);
-    let row=await store.get(key);
-    equalOwner(row,owner);
+    const stored=await store.get(key);
+    equalOwner(stored,owner);
+    let row=await hydrate(stored);
     let receipt;
     if(row.receipt)receipt=await receiptFor(row);
     else{
@@ -272,24 +312,28 @@ function payments(store,chain,keys,{now=Date.now,price=marketPrice(store,{now,sn
       const result=await store.change([key,claimKey],([payment,claim])=>{
         equalOwner(payment,owner);
         if(payment.receipt)return {result:{payment,created:false}};
+        if(payment.quoteSeal!==stored.quoteSeal)throw failure('PAYMENT_QUOTE_INVALID',409);
         if(claim)throw failure('PAYMENT_ALREADY_CREDITED');
         payment.receipt=next;
         payment.sweep={state:'PENDING',attempts:0};
         return {writes:[payment,{version:3,id,owner,hash:sha256(JSON.stringify(next))}],
           result:{payment,created:true}};
       });
-      row=result.payment;
+      row={...row,receipt:result.payment.receipt,sweep:result.payment.sweep};
       receipt=result.created?next:await receiptFor(row);
     }
-    let status;
+    let status,detail;
     // Keep the verified receipt even when treasury RPC or custody is temporarily
     // unavailable. This request awaits the attempt and leaves a replayable row.
     try{status=await sweep(row);}
-    catch(error){status=['DEPOSIT_KEY_UNAVAILABLE','DEPOSIT_KEY_MISMATCH','SWEEP_REVIEW','PAYMENT_LEDGER_REVIEW'].includes(error.code)?'REVIEW':'PENDING';}
-    return {receipt,sweep:status};
+    catch(error){
+      status=['DEPOSIT_KEY_UNAVAILABLE','DEPOSIT_KEY_MISMATCH','SWEEP_REVIEW','PAYMENT_LEDGER_REVIEW'].includes(error.code)?'REVIEW':'PENDING';
+      if(error.code==='TREASURY_SOL_INSUFFICIENT')detail=error.code;
+    }
+    return {receipt,sweep:status,...(detail?{sweepDetail:detail}:{})};
   }
 
-  return {open,wallet,check};
+  return {open,check};
 }
 
 module.exports={encryption,payments,depositWallets,sessionKey};

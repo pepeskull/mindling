@@ -30,17 +30,21 @@ const messages={
   PAYMENT_NOT_FOUND:'No existing payment session was found.',
   INVALID_PAYMENT_RECEIPT:'Payment confirmation could not be validated.',
   MARKET_PRICE_UNAVAILABLE:'A reliable MIND price is unavailable. No payment quote was created.',
-  PAYMENTS_PAUSED:'Mainnet checkout is temporarily paused.',
-  PAYMENT_BLOCKHASH_EXPIRED:'This wallet transaction expired. Check any previous payment before creating a new session.',
   PAYMENT_LEDGER_REVIEW:'This payment needs ledger review. Keep its session address for support.',
-  SPONSOR_BUDGET_UNAVAILABLE:'Sponsored fees are temporarily unavailable. No payment transaction was issued.',
   IDENTITY_UNAVAILABLE:'Your Mindling’s original identity key is needed for payment.',
   PAYMENT_HTTPS_REQUIRED:'Open the wallet from the secure Play Mindling site.',
   LEDGER_UNAVAILABLE:'Payment storage is temporarily unavailable.',
+  TREASURY_SOL_INSUFFICIENT:'The platform wallet lacks SOL to create the MIND token account.',
+  PAYMENT_ACCOUNT_PENDING:'The MIND token account is being prepared. Try again once it finalizes.',
+  PAYMENT_ACCOUNT_REVIEW:'The MIND token account needs review before it can accept payments.',
+  PAYMENT_TOKEN_ACCOUNT_INVALID:'The MIND token account could not be validated.',
+  PAYMENT_WALLET_ROOT_UNAVAILABLE:'Permanent wallet setup is temporarily unavailable.',
+  DEPOSIT_KEY_MISMATCH:'The saved wallet address could not be recovered safely.',
+  PAYMENT_QUOTE_INVALID:'The saved payment quote could not be verified.',
+  RATE_LIMITED:'Too many payment requests. Try again later.',
   PAYMENT_PENDING:'No matching finalized payment yet. You can check again.',
   PAYMENT_TIMING_REVIEW:'This payment needs review because the transaction time did not match the quote.',
   PAYMENT_SESSION_ACTIVE:'Resume the open payment session or wait for its quote to expire.',
-  PAYMENT_RATE_LIMIT:'The payment session limit was reached. Try again later.',
 };
 
 export function paymentFailureMessage(code){
@@ -143,7 +147,8 @@ export class PaymentClient {
     this.initializing=mind.id;
     try{
       const {wallet}=await this.request({action:'payment-wallet'},mind);
-      if(!WALLET.test(wallet?.address||'')||wallet.pending&&!SESSION.test(wallet.pending))return;
+      if(!WALLET.test(wallet?.address||'')||!['legacy','derived-v1'].includes(wallet.derivation)||
+         wallet.pending&&!SESSION.test(wallet.pending))return;
       await this.app.change(state=>{
         if(state.mind?.id!==mind.id)throw failure('IDENTITY_CHANGED');
         const ids=pendingPayments(state.mind);
@@ -151,6 +156,7 @@ export class PaymentClient {
         setPending(state.mind,ids);
         state.mind.paymentWalletAddress=wallet.address;
         state.mind.paymentWalletVersion=1;
+        state.mind.paymentWalletDerivation=wallet.derivation;
         return state;
       },{preserveGameplay:true});
     }catch{

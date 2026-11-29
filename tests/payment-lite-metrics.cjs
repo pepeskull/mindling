@@ -3,9 +3,9 @@ const {generateKeyPairSync,sign,randomBytes}=require('node:crypto');
 
 const load=name=>require('../src/server/payment/'+name+'.cjs');
 const {redisStore}=load('store'), {authority,publicIdentity,signingMessage}=load('identity');
-const {paymentHandler,walletHandler}=load('runtime');
+const {paymentHandler}=load('runtime');
 const {payments,encryption,depositWallets}=load('payments');
-const {randomDeposit}=load('solana');
+const {derivation,rootCommitment}=load('derivation');
 const ENERGY='/api/mindling/energy';
 const address='So11111111111111111111111111111111111111112';
 const seed='a5'.repeat(32);
@@ -29,6 +29,8 @@ const count=(command,...args)=>{
   if(command==='EVAL'){
     scripts++;
     const [script,length,...parts]=args, keys=parts.slice(0,length), argv=parts.slice(length);
+    if(script.includes("redis.call('DEL',KEYS[1])"))
+      return count('GET',keys[0])===argv[0]?count('DEL',keys[0]):0;
     if(script.includes('mindling-replay-rate')){
       const n=count('INCR',keys[1]);if(n===1)count('EXPIRE',keys[1],argv[2]);
       return n>Number(argv[1])?-1:count('SET',keys[0],'true','NX','PX',argv[0])?1:0;
@@ -61,28 +63,31 @@ const store=redisStore({url:'https://fixture.invalid',token:'test',fetcher:async
   bytes+=Buffer.byteLength(body)+Buffer.byteLength(JSON.stringify(result));
   return Response.json(result);
 }});
-let paymentId, availableFinance=false, finalized=false, lostBroadcast=true;
-const sponsor={fee:10000,rent:2000000,treasuryLamports:1000000000};
-const chain={cluster:'mainnet',mintInfo:async()=>({mint:address,decimals:6}),sponsorEstimate:async()=>sponsor,
+let paymentId, availableFinance=false, finalized=false, lostBroadcast=true, recipientReady=true;
+const chain={cluster:'mainnet',mintAddress:address,mintInfo:async()=>({mint:address,decimals:6}),
   finalizedSlot:async()=>0,
-  depositTarget:async wallet=>({address:wallet,ata:address,reference:address}),
-  checkout:async row=>({...sponsor,transaction:'fixture',signature:row.id}),
+  depositTarget:async wallet=>({address:wallet,ata:wallet,reference:address}),
+  recipientExists:async()=>recipientReady,
+  prepareRecipient:async()=>({transaction:'create-ata',signature:'fixture-ata'}),
   check:async row=>availableFinance?{signature:row.id,slot:1,finalizedAt:time}:null,
-  canSubmit:async()=>true,sweep:async row=>({...sponsor,transaction:'fixture-sweep',signature:'sweep-'+row.id}),
+  canSubmit:async()=>true,sweep:async row=>({transaction:'fixture-sweep',signature:'sweep-'+row.id}),
   sweepStatus:async()=>finalized?'FINALIZED':'PENDING',
-  submit:async()=>{if(lostBroadcast){lostBroadcast=false;throw Error('fixture lost response');}}
+  submit:async signed=>{
+    if(signed.transaction==='create-ata'){recipientReady=true;return;}
+    if(lostBroadcast){lostBroadcast=false;throw Error('fixture lost response');}
+  }
 };
 
 async function run(){
-  const keys=encryption(seed),deposit=depositWallets(store,keys,randomDeposit);
-  const auth=authority(store,()=>time);
-  const payment=payments(store,chain,keys,{now:()=>time,deposit,price:async mint=>({
-    mint,asOf:time,freshUntil:time+60000,usdScaled:'100000000000'
+  const keys=encryption(seed),derived=derivation(seed,rootCommitment(Buffer.from(seed,'hex')));
+  const deposit=depositWallets(store,keys,derived),auth=authority(store,()=>time);
+  const payment=payments(store,chain,derived,{now:()=>time,deposit,price:async mint=>({
+    mint,asOf:time,freshUntil:time+60000,numerator:'100000000000',denominator:'1000000',decimals:6
   })});
   const runtime=async()=>({store,auth,payment:()=>payment,deposit});
   const local=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const identity=publicIdentity(local.publicKey.export({format:'jwk'}));
-  const endpoint=paymentHandler({runtime}),checkout=walletHandler({runtime});
+  const endpoint=paymentHandler({runtime});
   async function call(body,status=200){
     http++;
     const nonce=randomBytes(24).toString('hex'),issuedAt=time;
@@ -106,19 +111,14 @@ async function run(){
     paymentId=(await call({action:'payment-open'})).session.id;
   });
   await measure('Checking unpaid payment',()=>call({action:'payment-check',id:paymentId},409));
-  await measure('Solana Pay GET and POST',async()=>{
-    for(const method of ['GET','POST']){
-      http++;
-      const res={setHeader(){},status(code){this.code=code;return this;},json(){}};
-      await checkout({method,headers:{},query:{session:paymentId},body:{account:address}},res);
-      if(res.code!==200)throw Error('Wallet request failed: '+res.code);
-    }
-  });
   availableFinance=true;
   await measure('Check successful + automatic sweep',()=>call({action:'payment-check',id:paymentId}));
   finalized=true;
   await measure('Failed sweep recovery',()=>call({action:'payment-check',id:paymentId}));
   await measure('Payment receipt recovery',()=>call({action:'payment-check',id:paymentId}));
+  recipientReady=false;
+  time+=600000;
+  await measure('Opening checkout with missing recipient ATA',()=>call({action:'payment-open'}));
   console.table(statistics.map(([operation,http,rest,reads,writes,scripts,bytes])=>({operation,http,rest,reads,writes,scripts,bytes})));
   return {statistics,total:statistics.reduce((sum,row)=>sum.map((value,index)=>value+row[index+1]),[0,0,0,0,0,0])};
 }

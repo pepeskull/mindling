@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -42,9 +42,10 @@ def run(browser, width):
     payment_live = True
     checked = 0
     verified_receipt = None
+    account_prepared = False
 
     def route_request(route):
-        nonlocal checked, verified_receipt
+        nonlocal checked, verified_receipt, account_prepared
         url = urlparse(route.request.url)
         if url.hostname != 'mindling.test':
             raise AssertionError(route.request.url)
@@ -64,15 +65,18 @@ def run(browser, width):
             encoded=route.request.headers['x-mindling-key']
             owner=hashlib.sha256(base64.urlsafe_b64decode(encoded+'='*(-len(encoded)%4))).hexdigest()
             if action == 'payment-wallet':
-                return route.fulfill(json={'wallet': {'address': ADDRESS, 'pending': None}})
+                return route.fulfill(json={'wallet': {'address': ADDRESS, 'derivation': 'derived-v1', 'pending': None}})
             if action == 'payment-open':
                 if body['recoverOnly']:
                     assert body['id'] == SESSION
-                payload = 'solana:'+quote(BASE+'/api/mindling/pay?session='+SESSION, safe='')
+                else:
+                    assert body['address'] == ADDRESS
+                    if not account_prepared:
+                        account_prepared = True
+                        return route.fulfill(status=409, json={'error': {'code': 'PAYMENT_ACCOUNT_PENDING'}})
                 return route.fulfill(json={'session': {'id': SESSION, 'cluster': 'mainnet',
-                    'address': ADDRESS, 'units': '19900000', 'decimals': 6, 'expiresAt': now()+600000,
-                    'qrPayload': None if body['recoverOnly'] else payload,
-                    'sponsored': not body['recoverOnly'], 'direct':True}})
+                    'address': ADDRESS, 'mint': ADDRESS, 'units': '19900000', 'decimals': 6,
+                    'expiresAt': now()+600000, 'reference': ADDRESS, 'payable': not body['recoverOnly']}})
             if action == 'payment-check':
                 checked += 1
                 if checked == 1:
@@ -185,12 +189,24 @@ def run(browser, width):
     button.click()
     dialog=page.get_by_role('dialog', name='Energy Top-up')
     expect(dialog.get_by_text('$1.99',exact=True)).to_be_visible()
+    expect(dialog.get_by_role('status')).to_have_text('The MIND token account is being prepared. Try again once it finalizes.')
+    expect(dialog.locator('[data-qr] svg')).to_have_count(0)
+    dialog.get_by_role('button', name='Try again').click()
     expect(dialog.get_by_text('19.900000 MIND')).to_be_visible()
+    expect(dialog.get_by_text('Sponsored network fee')).to_have_count(0)
     expect(dialog.locator('[data-qr] svg')).to_be_visible()
-    assert seen[marker:]==['payment-open'], seen[marker:]
+    transfer_uri = f'solana:{ADDRESS}?amount=19.900000&spl-token={ADDRESS}&reference={ADDRESS}'
+    assert page.evaluate("""async payload=>{
+      const {default:qrcode}=await import('/src/preview/vendor/qrcode.js');
+      const expected=qrcode(0,'M'); expected.addData(payload); expected.make();
+      const parsed=document.createElement('template');
+      parsed.innerHTML=expected.createSvgTag({cellSize:3,margin:12,scalable:true});
+      return document.querySelector('[data-qr] svg').isEqualNode(parsed.content.firstChild);
+    }""", transfer_uri)
+    assert seen[marker:]==['payment-open','payment-open'], seen[marker:]
     initial=dialog.locator('[data-time]').text_content()
     expect(dialog.locator('[data-time]')).not_to_have_text(initial)
-    assert seen[marker:]==['payment-open'], seen[marker:]
+    assert seen[marker:]==['payment-open','payment-open'], seen[marker:]
     if os.getenv('MINDLING_WALLET_SCREENSHOTS'):
         page.screenshot(path=str(Path(os.environ['MINDLING_WALLET_SCREENSHOTS'])/
                                  ('desktop.png' if width>=600 else 'mobile.png')))

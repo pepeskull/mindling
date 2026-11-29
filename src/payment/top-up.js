@@ -13,10 +13,14 @@ function validSession(value){
   if(value?.cluster!=='mainnet'||!/^[a-f0-9]{48}$/.test(value.id)||!ACCOUNT.test(value.address)||
      !/^[1-9]\d{0,19}$/.test(value.units)||!Number.isInteger(value.decimals)||value.decimals<0||value.decimals>9||
      !Number.isSafeInteger(value.expiresAt))return false;
-  if(value.qrPayload==null)return true;
-  const link=new URL('/api/mindling/pay',location.origin);
-  link.searchParams.set('session',value.id);
-  return link.protocol==='https:'&&value.qrPayload==='solana:'+encodeURIComponent(link.href);
+  return typeof value.payable==='boolean'&&ACCOUNT.test(value.mint)&&
+    (!value.payable||ACCOUNT.test(value.reference));
+}
+
+function transferRequest(session){
+  const query=new URLSearchParams({amount:decimal(session.units,session.decimals),
+    'spl-token':session.mint,reference:session.reference});
+  return 'solana:'+session.address+'?'+query;
 }
 
 export class TopUp {
@@ -64,7 +68,7 @@ export class TopUp {
         <div class="top-up-amount"><div><span>Pay with $MIND</span><strong data-quote></strong></div>
           <span data-time></span></div>
         <div data-qr role="img" aria-label="Solana Pay QR code" hidden></div>
-        <div class="top-up-network"><span>Solana Mainnet</span><span data-sponsored hidden>Sponsored network fee</span></div>
+        <div class="top-up-network"><span>Solana Mainnet</span></div>
         <label for="top-up-address">Deposit wallet address</label>
         <div class="top-up-address"><textarea id="top-up-address" readonly rows="2" spellcheck="false" data-address></textarea>
           <button type="button" data-copy>Copy</button></div>
@@ -99,9 +103,8 @@ export class TopUp {
         if(!seconds)status.textContent='The quote expired. Check an earlier payment or request a new quote.';
         else if(spendable(app.state.mind)>0)status.textContent='Energy has regenerated. You can still check this payment.';
       }
-      qrBox.hidden=!seconds||!session.qrPayload||Boolean(session.receipt)||spendable(app.state.mind)>0;
-      if(!seconds||!session.qrPayload||session.receipt)qrBox.replaceChildren();
-      find('[data-sponsored]').hidden=qrBox.hidden||!session.sponsored;
+      qrBox.hidden=!seconds||!session.payable||Boolean(session.receipt)||spendable(app.state.mind)>0;
+      if(!seconds||!session.payable||session.receipt)qrBox.replaceChildren();
       fresh.hidden=recoverOnly||spendable(app.state.mind)>0||seconds>0&&!session.receipt;
     };
     const load=async()=>{
@@ -109,10 +112,11 @@ export class TopUp {
       busy=true;
       fresh.disabled=check.disabled=picker.disabled=true;
       status.textContent='Preparing your payment session…';
+      fresh.textContent='New quote';
       try {
         const {session:value}=await this.client.request({action:'payment-open',recoverOnly,
-          ...(recoverOnly?{id:picker.value}:{})},mind);
-        if(!validSession(value))throw Error('The payment session could not be validated.');
+          ...(recoverOnly?{id:picker.value}:{address:mind.paymentWalletAddress})},mind);
+        if(!validSession(value)||value.payable&&(recoverOnly||value.address!==mind.paymentWalletAddress))throw Error('The payment session could not be validated.');
         await app.change(state=>{
           if(state.mind?.id!==mind.id)throw Error('The Mindling identity changed.');
           if(!state.mind.appliedPaymentReceipts?.[value.id]||recoverOnly){
@@ -128,18 +132,26 @@ export class TopUp {
         find('[data-quote]').textContent=decimal(value.units,value.decimals)+' MIND';
         find('[data-session]').hidden=false;
         check.hidden=false;
-        if(value.qrPayload&&value.expiresAt>Date.now()){
+        if(value.payable&&value.expiresAt>Date.now()){
           const qr=qrcode(0,'M');
-          qr.addData(value.qrPayload);
+          qr.addData(transferRequest(value));
           qr.make();
           qrBox.innerHTML=qr.createSvgTag({cellSize:3,margin:12,scalable:true});
         }
         status.textContent=value.receipt?'Check payment to apply the verified receipt.':
           value.expiresAt<=Date.now()?'Check an earlier payment or request a new quote.':
-          value.qrPayload?(value.direct?'Scan with Solana Pay or send the exact MIND amount to this address before expiry.':'Scan with a Solana Pay wallet.'):value.checkoutCode?paymentFailureMessage(value.checkoutCode):
+          value.payable?'Scan with Solana Pay or send the exact MIND amount to this address before expiry.':
             'Check your existing payment here.';
         updateTime();
-      }catch(error){if(active())status.textContent=error.message;}
+      }catch(error){
+        if(active()){
+          status.textContent=error.message;
+          if(!recoverOnly&&spendable(app.state.mind)<=0){
+            fresh.textContent='Try again';
+            fresh.hidden=false;
+          }
+        }
+      }
       finally{busy=false;fresh.disabled=check.disabled=picker.disabled=false;}
     };
     check.addEventListener('click',async()=>{
@@ -151,7 +163,10 @@ export class TopUp {
         const result=await this.client.request({action:'payment-check',id:session.id},mind);
         if(active()){
           dialog.close();
-          app.dashboard.showPaymentStatus(result.sweep==='REVIEW'?paymentFailureMessage('PAYMENT_SWEEP_REVIEW'):'Payment confirmed.');
+          const message=result.sweepDetail==='TREASURY_SOL_INSUFFICIENT'?
+            'Payment confirmed. The treasury transfer is waiting for platform SOL.':
+            result.sweep==='REVIEW'?paymentFailureMessage('PAYMENT_SWEEP_REVIEW'):'Payment confirmed.';
+          app.dashboard.showPaymentStatus(message);
         }
       }catch(error){if(active())status.textContent=error.message;}
       finally{checking=false;check.disabled=fresh.disabled=picker.disabled=false;}

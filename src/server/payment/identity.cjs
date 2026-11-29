@@ -31,7 +31,7 @@ function authority(store,now=Date.now){
     const {fingerprint}=identity;
     if(!verify('sha256',Buffer.from(signingMessage({fingerprint,nonce,issuedAt,route,body})),
        {key,dsaEncoding:'ieee-p1363'},Buffer.from(proof,'hex')))throw failure('INVALID_SIGNATURE',401);
-    if(!await store.claimProof('proof:'+fingerprint+':'+nonce,ttl,rateKey,90,60))
+    if(body.action!=='payment-wallet'&&!await store.claimProof('proof:'+fingerprint+':'+nonce,ttl,rateKey,90,60))
       throw failure('PAYMENT_SIGNATURE_REPLAYED',401);
     return identity;
   }};
