@@ -1,16 +1,8 @@
 'use strict';
-const {generateKeyPairSync, randomBytes} = require('node:crypto');
+const {randomBytes} = require('node:crypto');
 const {failure} = require('./store.cjs');
 const {sha256} = require('./identity.cjs');
 const {pumpSnapshot,decodeMint,decodeHolding,TOKEN_2022}=require('./pump-market.cjs');
-
-function randomDeposit() {
-  const {privateKey}=generateKeyPairSync('ed25519');
-  const {d,x}=privateKey.export({format:'jwk'});
-  const rawPublic=Buffer.from(x,'base64url');
-  const {getBase58Decoder}=require('@solana/kit');
-  return {address:getBase58Decoder().decode(rawPublic),secret:Buffer.concat([Buffer.from(d,'base64url'),rawPublic])};
-}
 
 function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
   if (!apiKey || !mintAddress || !walletSecret) throw failure('PAYMENT_UNAVAILABLE',503);
@@ -42,6 +34,9 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     if(response.status===401||response.status===403)throw failure('PAYMENT_RPC_REJECTED',503);
     if(!response.ok)throw failure('CHAIN_UNAVAILABLE',503);
     const data=await response.json();
+    const txError=data.error?.data?.err;
+    if(method==='sendTransaction'&&(txError==='InsufficientFundsForFee'||txError?.InsufficientFundsForRent))
+      throw failure('TREASURY_SOL_INSUFFICIENT',503);
     if(data.error||!Object.hasOwn(data,'result'))throw failure('CHAIN_UNAVAILABLE',503);
     return data.result;
   });
@@ -49,7 +44,11 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     const [key]=await spl.findAssociatedTokenPda({owner,mint,tokenProgram});
     return key;
   }
-  const account=async address=>(await rpc('getAccountInfo',address,{commitment:'finalized',encoding:'base64'}))?.value;
+  async function account(address){
+    const result=await rpc('getAccountInfo',address,{commitment:'finalized',encoding:'base64'});
+    if(!result||!Object.hasOwn(result,'value'))throw failure('CHAIN_UNAVAILABLE',503);
+    return result.value;
+  }
   async function mintInfo() {
     const {decimals,tokenProgram}=decodeMint(await account(mint),()=>failure('UNSUPPORTED_MINT',503));
     return {mint,decimals,tokenProgram};
@@ -62,21 +61,10 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     if(requestedMint!==mint)throw failure('MARKET_PRICE_UNAVAILABLE',503);
     return snapshot(mint,decimals,tokenProgram);
   }
-  async function sponsorEstimate(){
-    try{await treasury();}
-    catch{throw failure('PAYMENT_TREASURY_INVALID',503);}
-    // Bound the normal 2-signature fee and maximum permitted ATA allocation;
-    // checkout still verifies and reserves the concrete transaction cost.
-    const [rent,balance]=await Promise.all([
-      rpc('getMinimumBalanceForRentExemption',170,{commitment:'finalized'}),
-      rpc('getBalance',treasuryAddress,{commitment:'finalized'})
-    ]);
-    return {fee:15000,rent,treasuryLamports:balance?.value};
+  async function depositTarget(address,tokenProgram,reference=b58.decode(randomBytes(32))) {
+    return {address,ata:await ata(address,tokenProgram),reference};
   }
-  async function depositTarget(address,tokenProgram=spl.TOKEN_PROGRAM_ADDRESS) {
-    return {address,ata:await ata(address,tokenProgram),reference:b58.decode(randomBytes(32))};
-  }
-  async function build(instructions,payer,tokenProgram) {
+  async function build(instructions,payer,rentBytes) {
     const {value:lifetime}=await rpc('getLatestBlockhash',{commitment:'confirmed'});
     if(!Number.isSafeInteger(lifetime.lastValidBlockHeight))throw failure('CHAIN_UNAVAILABLE',503);
     const draft=kit.createTransactionMessage({version:'legacy'});
@@ -89,30 +77,29 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     const raw=await kit.partiallySignTransactionMessageWithSigners(complete);
     const [feeQuote,rent,balance]=await Promise.all([
       rpc('getFeeForMessage',Buffer.from(raw.messageBytes).toString('base64'),{commitment:'confirmed'}),
-      rpc('getMinimumBalanceForRentExemption',tokenProgram===TOKEN_2022?170:165,{commitment:'finalized'}),
-      rpc('getBalance',payer.address,{commitment:'finalized'})
+      rentBytes?rpc('getMinimumBalanceForRentExemption',rentBytes,{commitment:'finalized'}):0,
+      rpc('getBalance',payer.address,{commitment:'confirmed'})
     ]);
     const fee=feeQuote?.value;
-    const treasuryLamports=balance?.value;
-    if(!Number.isSafeInteger(fee)||fee>15000)throw failure('SPONSOR_FEE_LIMIT');
+    if(![fee,rent,balance?.value].every(n=>Number.isSafeInteger(n)&&n>=0)||!fee)throw failure('CHAIN_UNAVAILABLE',503);
+    if(balance.value<fee+rent)throw failure('TREASURY_SOL_INSUFFICIENT',503);
     return {transaction:kit.getBase64EncodedWireTransaction(raw),signature:b58.decode(raw.signatures[payer.address]),
-      messageHash:sha256(raw.messageBytes),lastValidBlockHeight:lifetime.lastValidBlockHeight,fee,rent,treasuryLamports};
+      messageHash:sha256(raw.messageBytes),lastValidBlockHeight:lifetime.lastValidBlockHeight};
   }
-  async function checkout(session,account) {
+  const rentSize=tokenProgram=>tokenProgram===TOKEN_2022?170:165;
+  async function validAta(address,owner,tokenProgram){
+    const raw=await account(address);
+    if(raw==null)return false;
+    const held=decodeHolding(raw,tokenProgram,()=>failure('PAYMENT_TOKEN_ACCOUNT_INVALID',503));
+    if(held.owner!==owner||held.mint!==mint||held.state!==spl.AccountState.Initialized)
+      throw failure('PAYMENT_TOKEN_ACCOUNT_INVALID',503);
+    return true;
+  }
+  const createAta=(payer,address,owner,tokenProgram)=>
+    spl.getCreateAssociatedTokenIdempotentInstruction({payer,ata:address,owner,mint,tokenProgram});
+  async function prepareRecipient(target,tokenProgram){
     const payer=await treasury();
-    let sender;
-    try {sender=kit.address(account);}catch {throw failure('INVALID_WALLET',400);}
-    if(sender===treasuryAddress||sender===session.address||kit.isOffCurveAddress(sender))throw failure('INVALID_WALLET',400);
-    const tokenProgram=session.tokenProgram??spl.TOKEN_PROGRAM_ADDRESS;
-    const [source,destination]=await Promise.all([ata(sender,tokenProgram),ata(session.address,tokenProgram)]);
-    if(destination!==session.ata||session.mint!==mint)throw failure('PAYMENT_SESSION_INVALID');
-    const balance=await tokenAccount(source,tokenProgram,'INSUFFICIENT_MIND');
-    if(balance.owner!==sender||balance.mint!==mint||balance.state!==spl.AccountState.Initialized||
-       balance.amount<BigInt(session.units))throw failure('INSUFFICIENT_MIND');
-    const transfer=spl.getTransferCheckedInstruction({source,mint,destination,authority:kit.createNoopSigner(sender),
-      amount:BigInt(session.units),decimals:session.decimals},{programAddress:tokenProgram});
-    const referenced={...transfer,accounts:[...transfer.accounts,{address:kit.address(session.reference),role:kit.AccountRole.READONLY}]};
-    return build([spl.getCreateAssociatedTokenIdempotentInstruction({payer,ata:destination,owner:session.address,mint,tokenProgram}),referenced],payer,tokenProgram);
+    return build([createAta(payer,target.ata,target.address,tokenProgram)],payer,rentSize(tokenProgram));
   }
   async function confirmed(signed) {
     const tx=await rpc('getTransaction',signed.signature,{commitment:'finalized',encoding:'base64',maxSupportedTransactionVersion:0});
@@ -127,7 +114,8 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     if(message.version!=='legacy'||message.staticAccounts[0]!==treasuryAddress)throw failure('PAYMENT_TRANSACTION_REJECTED');
     return {tx,message};
   }
-  async function checkSponsored(session) {
+  async function checkLegacySigned(session) {
+    if(session.mint!==mint)throw failure('PAYMENT_MINT_CHANGED',503);
     const result=await confirmed(session.signed);
     if(!result)return null;
     const {tx,message}=result;
@@ -186,11 +174,15 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
         let bytes;
         try{bytes=b58Bytes.encode(instruction.data);}
         catch{return [];}
-        const checked=bytes[0]===12&&bytes.length===10&&instruction.accounts.length===4;
-        const plain=bytes[0]===3&&bytes.length===9&&instruction.accounts.length===3;
-        if((!checked&&!plain)||instruction.accounts[checked?2:1]!==destination||
-           instruction.accounts[0]===destination||checked&&
-           (keys[instruction.accounts[1]]!==mint||bytes[9]!==session.decimals))return [];
+        const checked=bytes[0]===12&&bytes.length===10;
+        const plain=bytes[0]===3&&bytes.length===9;
+        if(!checked&&!plain)return [];
+        const count=checked?4:3;
+        const referenced=session.transferRequest&&instruction.accounts.length===count+1&&
+          keys[instruction.accounts[count]]===session.reference;
+        if(instruction.accounts.length!==count&&!referenced||
+           instruction.accounts[checked?2:1]!==destination||instruction.accounts[0]===destination||
+           checked&&(keys[instruction.accounts[1]]!==mint||bytes[9]!==session.decimals))return [];
         return [Buffer.from(bytes).readBigUInt64LE(1)];
       });
       if(instructions.length!==1||instructions[0]!==BigInt(session.units))return null;
@@ -213,8 +205,8 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     let rejected;
     if(session.signed){
       try {
-        const sponsored=await checkSponsored(session);
-        if(sponsored)return sponsored;
+        const legacy=await checkLegacySigned(session);
+        if(legacy)return legacy;
       }catch(error){
         if(!['PAYMENT_TRANSACTION_REJECTED','PAYMENT_AMOUNT_MISMATCH','PAYMENT_TIMING_REVIEW'].includes(error.code))throw error;
         rejected=error;
@@ -232,15 +224,11 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     const account=await tokenAccount(source,tokenProgram,'SWEEP_REVIEW');
     if(account.amount<BigInt(session.units)||account.owner!==deposit.address||account.mint!==mint||
        account.state!==spl.AccountState.Initialized)throw failure('SWEEP_REVIEW');
-    const instructions=[
-      spl.getCreateAssociatedTokenIdempotentInstruction({payer,ata:destination,owner:payer.address,mint,tokenProgram}),
-      spl.getTransferCheckedInstruction({source,mint,destination,authority:deposit,amount:BigInt(session.units),decimals:session.decimals},{programAddress:tokenProgram})
-    ];
-    // Additional off-quote funds are left for review.
-    if(account.amount===BigInt(session.units))instructions.push(
-      spl.getCloseAccountInstruction({account:source,destination:payer.address,owner:deposit},{programAddress:tokenProgram})
-    );
-    return build(instructions,payer,tokenProgram);
+    const ready=await validAta(destination,payer.address,tokenProgram);
+    const instructions=[spl.getTransferCheckedInstruction({source,mint,destination,authority:deposit,
+      amount:BigInt(session.units),decimals:session.decimals},{programAddress:tokenProgram})];
+    if(!ready)instructions.unshift(createAta(payer,destination,payer.address,tokenProgram));
+    return build(instructions,payer,ready?0:rentSize(tokenProgram));
   }
   async function sweepStatus(signed) {
     const result=await confirmed(signed);
@@ -250,7 +238,8 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     // Absence after expiry does not establish that a transfer never landed.
     return status?'PENDING':'UNKNOWN';
   }
-  return {cluster:'mainnet',mintAddress:mint,mintInfo,marketSnapshot,sponsorEstimate,depositTarget,finalizedSlot,checkout,check,sweep,sweepStatus,
+  return {cluster:'mainnet',mintAddress:mint,mintInfo,marketSnapshot,depositTarget,finalizedSlot,prepareRecipient,
+    recipientExists:(target,tokenProgram)=>validAta(target.ata,target.address,tokenProgram),check,sweep,sweepStatus,
     async canSubmit(signed) {
       const height=await rpc('getBlockHeight',{commitment:'confirmed'});
       if(!Number.isSafeInteger(height))throw failure('CHAIN_UNAVAILABLE',503);
@@ -259,4 +248,4 @@ function solanaAdapter({apiKey,mintAddress,walletSecret,rpc:mockedRPC}) {
     submit:signed=>rpc('sendTransaction',signed.transaction,{encoding:'base64',maxRetries:0,preflightCommitment:'confirmed'})};
 }
 
-module.exports={solanaAdapter,randomDeposit};
+module.exports={solanaAdapter};

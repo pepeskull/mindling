@@ -1,5 +1,7 @@
 # Simple Payment implementation and verification
 
+This report describes the prior implementation at `e44388a`. The [payment reset report](payment-reset-audit.md) covers the transfer-request replacement.
+
 The checkout 503 came from `payment-worker-ready`. At `e031ba4`, `payments.quoteStatus` called `financial-control.requireWorker`, which rejected checkout if that Redis heartbeat was missing or stale. The heartbeat came from the standalone SSE worker after a successful probe. Deploying the Vercel functions alone could never publish it. The gate existed to require unattended recovery. [Full stak.fun source audit and design comparison](simple-payment-source-audit.md)
 
 ## Payment flow
