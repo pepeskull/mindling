@@ -104,17 +104,18 @@ export class TopUp {
       find('[data-sponsored]').hidden=qrBox.hidden||!session.sponsored;
       fresh.hidden=recoverOnly||spendable(app.state.mind)>0||seconds>0&&!session.receipt;
     };
-    const load=async newQuote=>{
+    const load=async()=>{
       if(busy||checking)return;
       busy=true;
       fresh.disabled=check.disabled=picker.disabled=true;
       status.textContent='Preparing your payment session…';
       try {
-        const {session:value}=await this.client.request({action:'payment-open',fresh:newQuote,recoverOnly},mind);
+        const {session:value}=await this.client.request({action:'payment-open',recoverOnly,
+          ...(recoverOnly?{id:picker.value}:{})},mind);
         if(!validSession(value))throw Error('The payment session could not be validated.');
         await app.change(state=>{
           if(state.mind?.id!==mind.id)throw Error('The Mindling identity changed.');
-          if(!state.mind.appliedPaymentReceipts?.[value.id]){
+          if(!state.mind.appliedPaymentReceipts?.[value.id]||recoverOnly){
             const pending=pendingPayments(state.mind).filter(id=>id!==value.id);
             state.mind.paymentPending=value.id;
             state.mind.paymentPendingSessions=pending;
@@ -135,7 +136,7 @@ export class TopUp {
         }
         status.textContent=value.receipt?'Check payment to apply the verified receipt.':
           value.expiresAt<=Date.now()?'Check an earlier payment or request a new quote.':
-          value.qrPayload?'Scan with a Solana Pay wallet.':value.checkoutCode?paymentFailureMessage(value.checkoutCode):
+          value.qrPayload?(value.direct?'Scan with Solana Pay or send the exact MIND amount to this address before expiry.':'Scan with a Solana Pay wallet.'):value.checkoutCode?paymentFailureMessage(value.checkoutCode):
             'Check your existing payment here.';
         updateTime();
       }catch(error){if(active())status.textContent=error.message;}
@@ -147,10 +148,10 @@ export class TopUp {
       check.disabled=fresh.disabled=picker.disabled=true;
       status.textContent='Checking for a finalized payment…';
       try {
-        await this.client.request({action:'payment-check',id:session.id},mind);
+        const result=await this.client.request({action:'payment-check',id:session.id},mind);
         if(active()){
           dialog.close();
-          app.dashboard.showPaymentStatus('Payment confirmed.');
+          app.dashboard.showPaymentStatus(result.sweep==='REVIEW'?paymentFailureMessage('PAYMENT_SWEEP_REVIEW'):'Payment confirmed.');
         }
       }catch(error){if(active())status.textContent=error.message;}
       finally{checking=false;check.disabled=fresh.disabled=picker.disabled=false;}
@@ -160,8 +161,8 @@ export class TopUp {
       try {await navigator.clipboard.writeText(session.address);if(active())status.textContent='Deposit wallet address copied.';}
       catch {find('[data-address]').select();status.textContent='Copy the selected wallet address.';}
     });
-    fresh.addEventListener('click',()=>void load(true));
-    picker.addEventListener('change',()=>void load(false));
+    fresh.addEventListener('click',()=>void load());
+    picker.addEventListener('change',()=>void load());
     find('[data-close]').addEventListener('click',()=>dialog.close());
     const timer=setInterval(updateTime,1000);
     dialog.addEventListener('close',()=>{
@@ -173,6 +174,6 @@ export class TopUp {
     document.body.append(dialog);
     dialog.showModal();
     updateTime();
-    await load(false);
+    await load();
   }
 }

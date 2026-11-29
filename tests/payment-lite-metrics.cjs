@@ -2,9 +2,9 @@
 const {generateKeyPairSync,sign,randomBytes}=require('node:crypto');
 
 const load=name=>require('../src/server/payment/'+name+'.cjs');
-const {redisStore}=load('store'), {authority,publicIdentity,signingMessage,sha256}=load('identity');
+const {redisStore}=load('store'), {authority,publicIdentity,signingMessage}=load('identity');
 const {paymentHandler,walletHandler}=load('runtime');
-const {payments,encryption,depositWallets}=load('payments'), {WORKER}=load('financial-control');
+const {payments,encryption,depositWallets}=load('payments');
 const {randomDeposit}=load('solana');
 const ENERGY='/api/mindling/energy';
 const address='So11111111111111111111111111111111111111112';
@@ -14,20 +14,14 @@ let time=start,http=0,reads=0,writes=0,rest=0,scripts=0,bytes=0;
 Date.now=()=>time;
 const values=new Map(), statistics=[];
 const count=(command,...args)=>{
-  if(['GET','MGET','SCAN'].includes(command))reads++;
+  if(['GET','MGET'].includes(command))reads++;
   else if(command!=='EVAL')writes++;
   if(command==='GET')return values.get(args[0])??null;
   if(command==='MGET')return args.map(key=>values.get(key)??null);
-  if(command==='SCAN'){
-    const candidates=[...values.keys()], pattern=args[2];
-    const matcher=new RegExp('^'+pattern.split('*').join('.*')+'$');
-    return ['0',candidates.filter(key=>matcher.test(key))];
-  }
   if(command==='SET'){
     if(args.includes('NX')&&values.has(args[0]))return null;
     values.set(args[0],args[1]);return 'OK';
   }
-  if(command==='GETDEL'){reads++;const prior=values.get(args[0]);values.delete(args[0]);return prior??null;}
   if(command==='DEL'){for(const key of args)values.delete(key);return 1;}
   if(command==='INCR'){const next=Number(values.get(args[0])||0)+1;values.set(args[0],String(next));return next;}
   if(command==='EXPIRE')return 1;
@@ -57,7 +51,6 @@ const count=(command,...args)=>{
     });
     if(changed.length)count('MSET',...changed);
     if(deleted.length)count('DEL',...deleted);
-    if(argv[keys.length*2])writes++; // PUBLISH on a successful queue transition.
     return 1;
   }
   throw Error('Unexpected command '+command);
@@ -68,11 +61,10 @@ const store=redisStore({url:'https://fixture.invalid',token:'test',fetcher:async
   bytes+=Buffer.byteLength(body)+Buffer.byteLength(JSON.stringify(result));
   return Response.json(result);
 }});
-const client={};
 let paymentId, availableFinance=false, finalized=false, lostBroadcast=true;
 const sponsor={fee:10000,rent:2000000,treasuryLamports:1000000000};
 const chain={cluster:'mainnet',mintInfo:async()=>({mint:address,decimals:6}),sponsorEstimate:async()=>sponsor,
-  newDeposit:async()=>({address,ata:address,reference:address,secret:Buffer.alloc(64,7)}),
+  finalizedSlot:async()=>0,
   depositTarget:async wallet=>({address:wallet,ata:address,reference:address}),
   checkout:async row=>({...sponsor,transaction:'fixture',signature:row.id}),
   check:async row=>availableFinance?{signature:row.id,slot:1,finalizedAt:time}:null,
@@ -82,27 +74,23 @@ const chain={cluster:'mainnet',mintInfo:async()=>({mint:address,decimals:6}),spo
 };
 
 async function run(){
-  await store.heartbeat(WORKER,{at:time,mode:'event-driven-v1'});
   const keys=encryption(seed),deposit=depositWallets(store,keys,randomDeposit);
-  const auth=authority(store,()=>time,encryption(seed,'auth-ticket'));
-  const payment=payments(store,chain,keys,{now:()=>time,deposit,requireWorker:true,price:async mint=>({
+  const auth=authority(store,()=>time);
+  const payment=payments(store,chain,keys,{now:()=>time,deposit,price:async mint=>({
     mint,asOf:time,freshUntil:time+60000,usdScaled:'100000000000'
   })});
   const runtime=async()=>({store,auth,payment:()=>payment,deposit});
   const local=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const identity=publicIdentity(local.publicKey.export({format:'jwk'}));
   const endpoint=paymentHandler({runtime}),checkout=walletHandler({runtime});
-  async function call(body,status=200,unsigned=false){
+  async function call(body,status=200){
     http++;
-    const headers={host:'fixture.invalid',origin:'https://fixture.invalid'};
-    if(!unsigned){
-      if(!client.session)client.session=await call({action:'challenge',publicKey:identity.publicKey},200,true);
-      const session=client.session.nonce,nonce=randomBytes(24).toString('hex');
-      headers['x-mindling-owner']=identity.fingerprint;headers['x-mindling-session']=session;headers['x-mindling-nonce']=nonce;
-      if(client.session.ticket)headers['x-mindling-ticket']=client.session.ticket;
-      headers['x-mindling-signature']=sign('sha256',Buffer.from(signingMessage({...identity,session,nonce,route:ENERGY,body,operation:null})),
-        {key:local.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex');
-    }
+    const nonce=randomBytes(24).toString('hex'),issuedAt=time;
+    const headers={host:'fixture.invalid',origin:'https://fixture.invalid',
+      'x-mindling-key':Buffer.from(JSON.stringify(identity.publicKey)).toString('base64url'),
+      'x-mindling-time':String(issuedAt),'x-mindling-nonce':nonce,
+      'x-mindling-signature':sign('sha256',Buffer.from(signingMessage({...identity,nonce,issuedAt,route:ENERGY,body})),
+        {key:local.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex')};
     const res={status(code){this.code=code;return this;},setHeader(){},json(data){this.body=data;}};
     await endpoint({method:'POST',headers,body},res);
     if(res.code!==status)throw Error(JSON.stringify({action:body.action,expected:status,actual:res.code,error:res.body?.error?.code}));
@@ -118,22 +106,19 @@ async function run(){
     paymentId=(await call({action:'payment-open'})).session.id;
   });
   await measure('Checking unpaid payment',()=>call({action:'payment-check',id:paymentId},409));
-  await measure('Successful payment',async()=>{
+  await measure('Solana Pay GET and POST',async()=>{
     for(const method of ['GET','POST']){
       http++;
       const res={setHeader(){},status(code){this.code=code;return this;},json(){}};
       await checkout({method,headers:{},query:{session:paymentId},body:{account:address}},res);
       if(res.code!==200)throw Error('Wallet request failed: '+res.code);
     }
-    availableFinance=true;
-    await call({action:'payment-check',id:paymentId});
   });
-  await measure('Sweep recovery',async()=>{
-    const {run}=require('../tools/mindling-payment-worker.cjs');
-    await run({store,payment:()=>payment},false);
-    time+=46000;finalized=true;
-    await run({store,payment:()=>payment},false);
-  });
+  availableFinance=true;
+  await measure('Check successful + automatic sweep',()=>call({action:'payment-check',id:paymentId}));
+  finalized=true;
+  await measure('Failed sweep recovery',()=>call({action:'payment-check',id:paymentId}));
+  await measure('Payment receipt recovery',()=>call({action:'payment-check',id:paymentId}));
   console.table(statistics.map(([operation,http,rest,reads,writes,scripts,bytes])=>({operation,http,rest,reads,writes,scripts,bytes})));
   return {statistics,total:statistics.reduce((sum,row)=>sum.map((value,index)=>value+row[index+1]),[0,0,0,0,0,0])};
 }

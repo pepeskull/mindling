@@ -37,13 +37,12 @@ function safeCode(error) {
 function runtimeFor(env=process.env) {
   if(!env.UPSTASH_REDIS_REST_URL?.startsWith('https://')||!env.UPSTASH_REDIS_REST_TOKEN)
     throw failure('PAYMENT_STORAGE_UNCONFIGURED',503);
-  let keys,ticket;
+  let keys;
   try{
     keys=encryption(env.ENCRYPTION_KEY);
-    ticket=encryption(env.ENCRYPTION_KEY,'auth-ticket');
   }catch{throw failure('ENCRYPTION_UNAVAILABLE',503);}
   const store=redisStore({url:env.UPSTASH_REDIS_REST_URL,token:env.UPSTASH_REDIS_REST_TOKEN});
-  const auth=authority(store,Date.now,ticket);
+  const auth=authority(store);
   const deposit=depositWallets(store,keys);
   let payment;
   return {store,auth,deposit,payment(){
@@ -54,7 +53,7 @@ function runtimeFor(env=process.env) {
     const {solanaAdapter}=require('./solana.cjs');
     try {
       const chain=solanaAdapter({apiKey:env.HELIUS_API_KEY,mintAddress:env.MIND_TOKEN_MINT,walletSecret:env.WALLET_PRIVATE_KEY});
-      payment=payments(store,chain,keys,{deposit,requireWorker:true});
+      payment=payments(store,chain,keys,{deposit});
       return payment;
     }catch(error){throw safeCode(error)?error:failure('PAYMENT_CONFIGURATION_INVALID',503);}
   }};
@@ -66,26 +65,19 @@ function paymentHandler(options={}) {
       const body=parse(req);
       checkOrigin(req);
       res.setHeader('Cache-Control','no-store');
-      if(!['challenge','payment-wallet','payment-open','payment-check'].includes(body.action))
+      if(!['payment-wallet','payment-open','payment-check'].includes(body.action))
         throw failure('REQUEST_INVALID',400);
       const runtime=await (options.runtime||runtimeFor)();
       const {store,auth,deposit}=runtime;
-      if(body.action==='challenge'){
-        await store.rate(clientKey(req,'challenge'),90,60);
-        return res.status(200).json(await auth.challenge(body.publicKey,true));
-      }
-      const {fingerprint,operation}=await auth.verify(req.headers,PAYMENT,body,clientKey(req,'authenticated'));
-      if(operation!==null)throw failure('INVALID_OPERATION',400);
+      const {fingerprint}=await auth.verify(req.headers,PAYMENT,body,clientKey(req,'authenticated'));
       if(body.action==='payment-wallet')return res.status(200).json({wallet:await deposit.ensure(fingerprint)});
       if(body.action==='payment-check'){
         await store.rate('payment-check:'+fingerprint,12,60);
         return res.status(200).json(await runtime.payment().check(fingerprint,body.id));
       }
-      await store.rate(clientKey(req,'payment-open'),12,60);
       const localOrigin=req.headers.origin;
       if(typeof localOrigin!=='string'||!localOrigin.startsWith('https://'))throw failure('PAYMENT_HTTPS_REQUIRED',400);
-      const session=await runtime.payment().open(fingerprint,{fresh:body.fresh===true,
-        recoverOnly:body.recoverOnly===true,recoveryId:body.id});
+      const session=await runtime.payment().open(fingerprint,{recoverOnly:body.recoverOnly===true,recoveryId:body.id});
       const link=new URL('/api/mindling/pay',localOrigin);
       link.searchParams.set('session',session.id);
       return res.status(200).json({session:{...session,qrPayload:session.payable?'solana:'+encodeURIComponent(link.href):null}});

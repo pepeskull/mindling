@@ -1,5 +1,7 @@
 # Browser-native Energy and payment verification
 
+This report describes the previous worker-based implementation at `e031ba4`. [Current Simple Payment implementation and verification](simple-payment-verification.md)
+
 Implemented locally on `feat/mindling-payment-v1`, based on `e1da1bc`. All AI, Helius, Redis and payment-provider verification used isolated fixtures.
 
 ## What changed
