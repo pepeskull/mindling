@@ -13,6 +13,7 @@ import { BrainRenderer } from "../renderer/brain-renderer.js";
 import { createNeuralSeedState } from "../brain/neural-seed-state.js";
 
 import { Dashboard } from '../ui/dashboard.js';
+import { NeuralLegacy } from '../ui/neural-legacy.js';
 import { EventBus, EVENTS } from '../app/events.js';
 import { readDashboardSnapshot } from './dashboard-snapshot.js';
 import { learningEngine, stopLearning } from '../autonomous/learning-engine.js';
@@ -31,10 +32,11 @@ export class EvolutionPreview {
     this.talkAbort=new AbortController();this.events = new EventBus(); this.dashboardOptions = {};
   }
   countdown = new AutomaticNetworkCountdown();
-  async start() {
+  async start({ legacyLife = null, legacyPreserved = true } = {}) {
     this.host = document.querySelector('#scene');
     if (!this.host) throw new Error('Dashboard scene container is required');
     this.originalLabel = this.host.getAttribute('aria-label');
+    this.neuralLegacy = new NeuralLegacy({ onRaise: this.beginNewMindling?.bind(this), preserved: legacyPreserved });
     document.querySelector('#app').classList.add('dashboard-preview');
     document.querySelector('#app').classList.toggle('original-preview-framing', this.originalFraming);
     const memoryViewStore=this.db||this.store;
@@ -49,6 +51,9 @@ export class EvolutionPreview {
     const snapshot = this.snapshotProvider ? await this.snapshotProvider() : null;
     if (this.disposed) return;
     if (snapshot) this.dashboard.showSnapshot(snapshot);
+    if (legacyLife || snapshot?.life?.lifeState === 'DECEASED') {
+      this.showNeuralLegacy(legacyLife || snapshot.life, { animate: false });
+    }
     if (!this.interactive) this.presentation = new PreviewDashboardPresentation(document,this.dashboard.stageChip);
     this.host.setAttribute('aria-label', this.interactive ? 'Interactive Mindling neural network' : 'Development preview of neural evolution; saved gameplay is unchanged');
     this.host.innerHTML = `<div class="preview-layer preview-seed"></div><div class="preview-layer preview-growth"></div>`;
@@ -82,7 +87,7 @@ export class EvolutionPreview {
     }
     this.inputFeedback=new NeuralInputFeedback(document.querySelector('#app'),document.querySelector('#interaction-form'),()=>this.seed.inputTarget(),()=>this.seed.receiveInput(),this.motion,{neutral:this.canonicalBrain});
     this.unsubscribeInput=this.events.on(EVENTS.NEURAL_INPUT,event=>{
-      if(this.external?.locked||document.hidden||['development','memories','network','onboarding'].includes(this.primaryView))return;
+      if(this.external?.locked||document.hidden||this.scenePaused)return;
       this.inputFeedback.handle(event);this.schedule();
     });
     this.host.dataset.backend = this.view.three ? 'three' : 'canvas';
@@ -95,10 +100,10 @@ export class EvolutionPreview {
       this.modeLink=document.createElement('a');this.modeLink.className='preview-mode-link';this.modeLink.href='?stage-preview=1';this.modeLink.textContent='Open interactive sandbox';document.querySelector('#app').append(this.modeLink);
     }
     if (this.autoPlay) this.timeline.play();
-    this.resize(); this.refresh(); this.schedule();
+    if (!this.neuralLegacy.visible) { this.resize(); this.refresh(); this.schedule(); }
   }
   resize = () => {
-    if (this.disposed) return;
+    if (this.disposed || this.neuralLegacy?.visible) return;
     const app = document.querySelector('#app').getBoundingClientRect();
     const bounds = selector => document.querySelector(selector).getBoundingClientRect();
     const header = bounds('.topbar'), input = bounds('#interaction-form');
@@ -140,16 +145,29 @@ export class EvolutionPreview {
   primaryViewChanged = view => {
     this.primaryView = view;this.external?.refresh();
     if(view!=='dashboard'){this.clearBrainActivity();this.inputFeedback?.clear();this.talkAbort.abort();this.talkAbort=new AbortController();}
-    if (view === 'development' || view === 'memories' || view === 'network' || view === 'integration' || view === 'onboarding') { cancelAnimationFrame(this.frame); this.frame = null; }
+    if (this.scenePaused) { cancelAnimationFrame(this.frame); this.frame = null; }
     else { this.lastTime = null; this.schedule(); }
   };
+  get scenePaused() {
+    return ['development', 'memories', 'network', 'integration', 'onboarding', 'legacy'].includes(this.primaryView);
+  }
+  showNeuralLegacy(life, options) {
+    if (!this.neuralLegacy.visible) this.dashboard.suspendForLegacy();
+    this.neuralLegacy.show(life, options);
+  }
+  hideNeuralLegacy() {
+    if (!this.neuralLegacy.visible) return;
+    this.dashboard.hide();
+    this.neuralLegacy.hide();
+    this.dashboard.resumeFromLegacy();
+  }
   clearBrainActivity(){
     this.brainAppearance?.clear();
     this.brainAppearance?.release();
   }
-  schedule() { if (!this.disposed && this.view && this.seed && !document.hidden && !['development','memories','network','onboarding'].includes(this.primaryView) && this.frame === null) this.frame = requestAnimationFrame(this.render); }
+  schedule() { if (!this.disposed && this.view && this.seed && !document.hidden && !this.scenePaused && this.frame === null) this.frame = requestAnimationFrame(this.render); }
   render = now => {
-    this.frame = null; if (this.disposed || document.hidden || ['development','memories','network','onboarding'].includes(this.primaryView)) return;
+    this.frame = null; if (this.disposed || document.hidden || this.scenePaused) return;
     const delta = this.lastTime === null ? 0 : Math.max(0, (now - this.lastTime) / 1000); this.lastTime = now; this.elapsed += delta;
     this.external?.tick(delta);
     const ready = this.timeline.stage === 7 && this.transition === 1 && this.view.morph.progress === 1;
@@ -187,6 +205,7 @@ export class EvolutionPreview {
     this.external?.destroy();
     this.modeLink?.remove();this.presentation?.destroy(); this.dashboard?.destroy();
     this.timeline.pause(); this.timeline.network.reset(); this.interaction.disconnect(); this.seed?.destroy(); this.view?.destroy();
+    this.neuralLegacy?.destroy();
     this.host?.replaceChildren(); this.host?.removeAttribute('style');
     if (this.host) { this.host.setAttribute('aria-label', this.originalLabel); delete this.host.dataset.stage; delete this.host.dataset.backend; delete this.host.dataset.network; }
     document.querySelector('#app')?.classList.remove('dashboard-preview', 'original-preview-framing');

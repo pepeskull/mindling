@@ -37,8 +37,7 @@ export class MindlingApp extends EvolutionPreview {
     } });
     this.dashboardOptions = {
       onInput: (text, activity, id) => this.submitInput(text, activity, id),
-      onCare: type => this.performCare(type),
-      onNewMindling: () => this.beginNewMindling()
+      onCare: type => this.performCare(type)
     };
   }
 
@@ -56,7 +55,8 @@ export class MindlingApp extends EvolutionPreview {
     this.stabilityRow.innerHTML = '<svg class="life-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><label>Neural Stability</label><strong>—</strong><progress aria-label="Neural Stability" max="100" value="100">100%</progress>';
     document.querySelector('[data-life-warning]').before(this.stabilityRow);
     document.querySelector('#app').classList.add('gameplay-mode');
-    await super.start();
+    const legacyLife = this.state.mind?.life.lifeState === 'DECEASED' ? dashboardLife(this.state) : null;
+    await super.start({ legacyLife });
     if (this.disposed) return;
     this.dashboard.setStorageStatus(true);
     this.topUp = new TopUp(this.paymentClient,this.listeners.signal);
@@ -73,13 +73,20 @@ export class MindlingApp extends EvolutionPreview {
       onHover: event => { this.seed.hoverAt?.(event); }
     });
     this.events.on(EVENTS.MEMORY_SELECTED, route => { this.seed.highlightRoute(route); this.view.selectedCanonical = route?.neuronIds?.[0] || null; });
+    this.neuralLegacy.enableRaise();
     this.renderState();
-    if (this.state.mind) {this.dashboard.show();void this.paymentClient.initializeWallet();} else this.showOnboarding();
+    if (!this.state.mind) this.showOnboarding();
+    else {
+      if (!this.deceased) this.dashboard.show();
+      void this.paymentClient.initializeWallet();
+    }
     this.lifeTimer = setInterval(() => this.refreshState(), 60_000);
     this.energyTimer=setInterval(()=>{if(!this.external?.locked&&this.state?.mind){
-      this.dashboard.renderEnergy(this.state.mind.energy,Date.now());
-      this.topUp?.update(this.state.mind);
-      this.dashboard.tickCareCooldowns();
+      if (!this.deceased) {
+        this.dashboard.renderEnergy(this.state.mind.energy,Date.now());
+        this.topUp?.update(this.state.mind);
+        this.dashboard.tickCareCooldowns();
+      }
       const e=this.state.mind.energy;
       if(!this.pendingMutations&&eligibility({...this.state,now:Date.now()}).eligible)this.refreshState();
       else if(e.version===2&&e.remaining-e.bonus<energyCapacityForStage(this.state.mind.stage)&&Date.now()>=e.updatedAt+ENERGY_INTERVAL&&!this.pendingMutations)this.refreshState();
@@ -160,6 +167,7 @@ export class MindlingApp extends EvolutionPreview {
 
   showOnboarding() {
     this.external?.assertWritable();
+    this.hideNeuralLegacy();
     this.dashboard.hide();this.primaryViewChanged('onboarding');
     this.onboarding = new Onboarding(document.querySelector('#onboarding'), async draft => {
       await this.onboarding.birth(draft.name,{
@@ -176,7 +184,7 @@ export class MindlingApp extends EvolutionPreview {
 
   async beginNewMindling() {
     await this.change();
-    if (this.state.mind?.life.lifeState === 'DECEASED') this.showOnboarding();
+    if (!this.disposed && this.state.mind?.life.lifeState === 'DECEASED') this.showOnboarding();
   }
 
   renderState() {
@@ -185,6 +193,16 @@ export class MindlingApp extends EvolutionPreview {
     if (this.external?.locked || !this.view || !this.dashboard || !this.state.mind) return;
     const m = this.state.mind;
     this.deceased = m.life.lifeState === 'DECEASED';
+    if (this.deceased) {
+      this.topUp?.dialog?.close();
+      if (this.primaryView !== 'onboarding') this.showNeuralLegacy(dashboardLife(this.state));
+      return;
+    }
+    if (this.neuralLegacy.visible) {
+      this.hideNeuralLegacy();
+      this.dashboard.openDashboard();
+      this.dashboard.show();
+    }
     this.topUp?.update(m);
     if (this.identityId !== m.id) { this.identityId = m.id; this.clearBrainActivity(); this.seed.setSelection(null); this.countdown = new AutomaticNetworkCountdown(); this.timeline.network.reset(); this.view.selectedCanonical = null; this.events.emit(EVENTS.SCENE_SELECTION,null); }
     if (this.timeline.stage !== m.stage) { this.timeline.select(m.stage); this.syncStage(); }

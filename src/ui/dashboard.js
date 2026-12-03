@@ -35,7 +35,7 @@ export class Dashboard {
   #events;
   #onInput;
   #onCare;
-  #onNewMindling;
+  #legacy = false;
   #life;
   #pending = false;
   #mode = "TALK";
@@ -45,7 +45,7 @@ export class Dashboard {
   #onCancelClarification;
   #interaction = null;
 
-  constructor(events, { onInput, onCare, onNewMindling, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, readOnly = false, careClock=Date.now } = {}) {
+  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, readOnly = false, careClock=Date.now } = {}) {
     for(const node of document.querySelectorAll('[data-activity-mode], [data-input-mode]')){
       const mode=node.dataset.activityMode||node.dataset.inputMode,policy=LIFE_RULES.activity[mode];if(!policy)continue;
       const reward=activityReward(mode),label=`${policy.label}: ${policy.energyCost} Energy · +${reward} XP`;
@@ -69,7 +69,6 @@ export class Dashboard {
       const hours=LIFE_RULES.care[button.dataset.care].cooldownHours;
       button.querySelector('[data-care-duration]').textContent=` · ${hours}h`;
     }
-    this.#onNewMindling = onNewMindling;
     this.#unsubscribe = events.on(EVENTS.STATE_READY, (state) => this.render(state));
     this.#eventUnsubscribes = [
       events.on(EVENTS.NEURAL_INPUT, event => this.#development.ingest(event)),
@@ -89,7 +88,6 @@ export class Dashboard {
       document.querySelectorAll("[data-input-mode]").forEach(button => this.#listen(button, "click", () => this.#setMode(button.dataset.inputMode)));
       document.querySelectorAll("[data-activity-mode]").forEach(button => this.#listen(button, "click", () => this.#setMode(button.dataset.activityMode)));
       document.querySelectorAll("[data-care]").forEach(button => this.#listen(button, "click", () => this.#care(button.dataset.care)));
-      this.#listen(document.querySelector("[data-new-mindling]"), "click", () => { if (confirm("Preserve this memorial and begin raising a new Mindling?")) this.#onNewMindling(); });
     }
     this.#listen(document.querySelector("[data-view='development']"), "click", () => this.#setPrimaryView("development"));
     this.#listen(document.querySelector("[data-view='memories']"), "click", () => this.#setPrimaryView("memories"));
@@ -109,7 +107,7 @@ export class Dashboard {
     this.#listen(document,'visibilitychange',()=>this.tickCareCooldowns());
   }
 
-  #listen(target, type, callback) { target.addEventListener(type, event=>{if(!this.locked)callback(event);}, { signal: this.#listeners.signal }); }
+  #listen(target, type, callback) { target.addEventListener(type, event=>{if(!this.locked&&!this.#legacy)callback(event);}, { signal: this.#listeners.signal }); }
 
   showSnapshot(snapshot) {
     if (!this.#readOnly) throw new Error("Snapshot display requires a read-only dashboard");
@@ -134,7 +132,7 @@ export class Dashboard {
       this.#renderLife(snapshot.life, Date.parse(snapshot.life.lastSimulationAt || snapshot.life.birthTimestamp));
     }
     this.setStorageStatus(snapshot.status !== 'unavailable');
-    document.querySelectorAll('[data-care], [data-activity-mode], [data-input-mode], [data-new-mindling], #mindling-input, #interaction-form button[type=submit]').forEach(node => { node.disabled = true; node.title = 'Gameplay actions are disabled in development preview'; });
+    document.querySelectorAll('[data-care], [data-activity-mode], [data-input-mode], #mindling-input, #interaction-form button[type=submit]').forEach(node => { node.disabled = true; node.title = 'Gameplay actions are disabled in development preview'; });
     document.querySelector('[data-download-profile]').disabled = !snapshot.state;
     document.querySelector('#mindling-input').placeholder = 'Read-only development preview';
     this.show();
@@ -186,6 +184,7 @@ export class Dashboard {
   }
 
   #setPrimaryView(view,record=true) {
+    if (this.#legacy && view !== 'legacy') return;
     if(record&&location.hash!==`#${view}`)history.pushState(null,'',`#${view}`);
     this.primaryView=view;this.integration.setVisible(view==='network');document.querySelector('#app').classList.toggle('network-mode',view==='network');
     this.tickCareCooldowns();
@@ -239,11 +238,6 @@ export class Dashboard {
     document.querySelector("#mindling-input").disabled = life.lifeState === "DECEASED";
     this.#form.querySelector("button[type=submit]").disabled = this.#pending || life.lifeState === "DECEASED";
     if (life.version === 2) document.querySelectorAll('[data-input-mode]').forEach(button => { button.disabled = life.lifeState === 'DECEASED' || life.energy.remaining < LIFE_RULES.activity[button.dataset.inputMode].energyCost; });
-    document.querySelector("[data-memorial]").hidden = life.lifeState !== "DECEASED";
-    if (life.lifeState === "DECEASED") {
-      document.querySelector("[data-memorial-age]").textContent = `Neural age: NC ${String(cycles).padStart(4, "0")}`;
-      document.querySelector("[data-memorial-dates]").textContent = `${new Date(life.birthTimestamp).toLocaleDateString()} — ${new Date(life.deathTimestamp).toLocaleDateString()}`;
-    }
     if (life.energy.remaining === 0) document.querySelector("[data-energy-message]").hidden = false;
     else document.querySelector("[data-energy-message]").hidden = true;
   }
@@ -292,6 +286,15 @@ export class Dashboard {
 
   show() { this.stageChip.setActive(this.primaryView==='dashboard');document.querySelector(".dashboard-chrome").classList.remove("is-hidden");this.tickCareCooldowns(); }
   hide() { this.stageChip.setActive(false);document.querySelector(".dashboard-chrome").classList.add("is-hidden"); }
+
+  suspendForLegacy() {
+    this.#legacy = true;
+    this.notifications.close(false);
+    this.#interaction = null;
+    this.#setPrimaryView('legacy', false);
+  }
+
+  resumeFromLegacy() { this.#legacy = false; }
 
   setStorageStatus(available) {
     const status = document.querySelector(".storage-status");
