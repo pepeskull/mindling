@@ -1,0 +1,101 @@
+.qdna-dialog, .qdna-verifier {
+  color: var(--text-primary);
+  border-radius: var(--radius);
+  padding: clamp(18px, 4vw, 28px);
+}
+.qdna-dialog {
+  width: min(520px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+}
+.qdna-dialog::backdrop { background: color-mix(in srgb, var(--void) 78%, transparent); }
+.qdna-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+.qdna-heading h2, .qdna-verifier h1 { margin: 0; font-size: clamp(19px, 4vw, 25px); font-weight: 600; }
+.qdna-heading > button { flex: none; padding: 3px 9px; font-size: 17px; }
+.qdna-dialog button, .qdna-verifier input, .mindling-file .qdna-trigger {
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--surface-deep);
+}
+.qdna-dialog button, .mindling-file .qdna-trigger { color: var(--accent); cursor: pointer; }
+.qdna-dialog button:hover:enabled, .mindling-file .qdna-trigger:hover { border-color: var(--accent); }
+.qdna-dialog button:disabled { opacity: .48; cursor: default; }
+.mindling-file .qdna-trigger {
+  position: static;
+  margin-top: 7px;
+  padding: 5px 8px;
+  font-size: 9px;
+  letter-spacing: .04em;
+}
+.qdna-status { margin: 13px 0; font-size: 13px; font-weight: 600; }
+.qdna-status[data-state="verified"] { color: var(--accent); }
+.qdna-signatures { display: grid; gap: 8px; margin: 0; }
+.qdna-signatures > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+}
+.qdna-signatures dt, .qdna-note, .qdna-fingerprint label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.qdna-signatures dd { margin: 0; font-size: 12px; }
+.qdna-fingerprint { margin-block: 14px; }
+.qdna-fingerprint label { display: block; margin-bottom: 5px; }
+.qdna-fingerprint > div { display: flex; gap: 6px; }
+.qdna-fingerprint input, .qdna-verifier input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+.qdna-dialog input {
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--surface-deep);
+}
+.qdna-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qdna-actions button, .qdna-fingerprint button { min-height: 34px; padding: 6px 9px; }
+.qdna-actions a { padding: 6px; color: var(--accent); font-size: 12px; }
+.qdna-note:empty { display: none; }
+
+.qdna-verify { overflow: auto; background: var(--surface-deep); }
+.qdna-verify-shell { width: min(620px, calc(100% - 28px)); margin: clamp(20px, 8vh, 85px) auto; }
+.qdna-verify-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .14em;
+}
+.qdna-drop {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+  padding: 14px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius);
+  color: var(--accent);
+}
+.qdna-drop[data-dragging] { border-color: var(--accent); background: var(--accent-muted); }
+.qdna-drop input { padding: 6px; color: var(--text-secondary); font-family: var(--font); }
+.qdna-verify-details { margin: 14px 0 0; overflow-wrap: anywhere; }
+.qdna-verify-details dd { margin: 3px 0 12px; }
+.qdna-verify-details code { color: var(--accent); }
+@media (max-width: 420px) {
+  .qdna-actions button, .qdna-fingerprint button { min-height: 42px; }
+}
