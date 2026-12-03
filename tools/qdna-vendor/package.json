@@ -1,0 +1,12 @@
+{
+  "name": "mindling-qdna-vendor",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1",
+    "esbuild": "0.25.12"
+  }
+}

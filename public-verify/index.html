@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Verify Quantum DNA · Play Mindling</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/glass.css">
+  <link rel="stylesheet" href="/css/qdna.css">
+</head>
+<body class="qdna-verify">
+  <main class="qdna-verify-shell">
+    <a class="qdna-verify-brand" href="/"><img src="/logo.png" width="21" height="21" alt=""> PLAY MINDLING</a>
+    <section class="qdna-verifier glass-panel" aria-labelledby="verify-title">
+      <h1 id="verify-title">Verify Quantum DNA</h1>
+      <p class="qdna-note">Check a Mindling Q-DNA certificate locally. The file stays in your browser.</p>
+      <div class="qdna-drop" data-drop>
+        <label for="qdna-file">Choose or drop a Q-DNA certificate</label>
+        <input id="qdna-file" type="file" accept=".json,application/json">
+      </div>
+      <div class="qdna-fingerprint">
+        <label for="trusted-fingerprint">Previously trusted SHA-384 fingerprint (optional)</label>
+        <input type="text" id="trusted-fingerprint" autocomplete="off" spellcheck="false" maxlength="100">
+      </div>
+      <p class="qdna-status" data-verify-status role="status">No certificate selected.</p>
+      <dl class="qdna-signatures">
+        <div><dt>ECDSA P-256</dt><dd data-classical>—</dd></div>
+        <div><dt>ML-DSA-65</dt><dd data-post-quantum>—</dd></div>
+      </dl>
+      <dl class="qdna-verify-details" data-certificate-details hidden>
+        <dt>Mindling ID</dt><dd data-mindling-id></dd>
+        <dt>Certificate version</dt><dd data-version></dd>
+        <dt>SHA-384 Q-DNA fingerprint</dt><dd><code data-fingerprint></code></dd>
+      </dl>
+      <p class="qdna-note" data-comparison role="status"></p>
+      <p class="qdna-note">Certificates are self-signed. Valid signatures confirm the manifest’s integrity. They cannot establish who owns the keys or whether the keys are still in their control. Compare the full fingerprint with one obtained from a trusted source to check continuity.</p>
+      <noscript><p class="qdna-note">Enable JavaScript to verify a certificate locally.</p></noscript>
+    </section>
+  </main>
+  <script type="module" src="/js/verify-qdna.js"></script>
+</body>
+</html>

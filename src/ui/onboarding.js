@@ -90,7 +90,7 @@ export class Onboarding {
 
   async birth(name,{create=async()=>{}}={}) {
     this.#host.hidden=false;this.network.setStep(5);this.#host.dataset.step='birth';
-    this.content.innerHTML=`<section class="birth-card" aria-labelledby="birth-title"><p>MINDLING / BIRTH</p><h1 id="birth-title" aria-live="polite">Awakening ${this.#escape(name)}.</h1><span>A small beginning. A mind of its own.</span><div class="awakening-progress"><p data-install-detail role="status">Creating identity and local memory.</p><progress aria-label="Mindling awakening"></progress></div></section>`;
+    this.content.innerHTML=`<section class="birth-card" aria-labelledby="birth-title"><p>MINDLING / BIRTH</p><h1 id="birth-title" aria-live="polite">Awakening ${this.#escape(name)}.</h1><span>A small beginning. A mind of its own.</span><div class="awakening-progress"><p data-install-detail role="status">Creating Q-DNA identity and local memory.</p><progress aria-label="Mindling awakening"></progress></div></section>`;
     const stages=this.#host.querySelector('.onboarding-progress').children;for(const [index,item]of [...stages].entries()){item.removeAttribute('aria-current');if(index===5)item.setAttribute('aria-current','step');else item.dataset.complete='true';}
     const title=this.#host.querySelector('#birth-title'),detail=this.#host.querySelector('[data-install-detail]'),progress=this.#host.querySelector('progress');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -20,6 +20,8 @@ import { LIFE_RULES } from '../life/life-system.js';
 import { MindlingDatabase } from '../storage/database.js';
 import { Onboarding } from '../ui/onboarding.js';
 import { createLocalIdentity } from '../identity/identity.js';
+import { ensureLocalQdna, prepareLocalQdna } from '../identity/qdna-local.js';
+import { QdnaPanel } from '../ui/qdna-panel.js';
 import { EVENTS } from './events.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
@@ -59,6 +61,7 @@ export class MindlingApp extends EvolutionPreview {
     await super.start({ legacyLife });
     if (this.disposed) return;
     this.dashboard.setStorageStatus(true);
+    this.qdnaPanel = new QdnaPanel(() => this.syncQdna(true), this.listeners.signal);
     this.topUp = new TopUp(this.paymentClient,this.listeners.signal);
     this.interaction.connect(this.host, {
       onTap: event => {
@@ -172,8 +175,13 @@ export class MindlingApp extends EvolutionPreview {
     this.onboarding = new Onboarding(document.querySelector('#onboarding'), async draft => {
       await this.onboarding.birth(draft.name,{
         create:async()=>{
+          const previousId = this.state.mind?.id ?? null;
           const identity=await createLocalIdentity();
-          await this.change(s=>createGameplayMindling(s,draft,identity),{identity});
+          const qdna = await prepareLocalQdna(identity, { originPathways: draft.pathways }, 'genesis');
+          await this.change(s => {
+            if (this.disposed || (s.mind?.id ?? null) !== previousId) throw Error('The active Mindling changed during creation.');
+            return createGameplayMindling(s, draft, identity);
+          }, { identity, qdna });
         }
       });
       if (this.disposed) return;
@@ -190,6 +198,7 @@ export class MindlingApp extends EvolutionPreview {
   renderState() {
     syncResearchPermissions(this);
     this.cognition.setActiveMindling(this.state.mind?.id || null);
+    this.syncQdna();
     if (this.external?.locked || !this.view || !this.dashboard || !this.state.mind) return;
     const m = this.state.mind;
     this.deceased = m.life.lifeState === 'DECEASED';
@@ -218,6 +227,27 @@ export class MindlingApp extends EvolutionPreview {
     });
     this.view.reduced = this.motion.matches || this.deceased; this.seed.setReducedMotion(this.view.reduced);
     document.querySelector('.life-panel').title = 'Life System 2.0';
+  }
+
+  syncQdna(recheck = false) {
+    if (!this.qdnaPanel || this.disposed) return;
+    const mind = this.state.mind;
+    if (mind?.life.lifeState !== 'ALIVE') {
+      this.qdnaAttempt = null;
+      this.qdnaPanel.hide();
+      return;
+    }
+    if (this.external?.locked || (!recheck && this.qdnaAttempt?.id === mind.id)) return;
+    const attempt = this.qdnaAttempt = { id: mind.id };
+    const isCurrent = () => !this.disposed && !this.external?.locked && this.qdnaAttempt === attempt &&
+      this.state.mind?.id === mind.id && this.state.mind.life.lifeState === 'ALIVE';
+    this.qdnaPanel.update({ state: 'loading' });
+    void ensureLocalQdna(this.db, mind, isCurrent)
+      .then(status => { if (status && isCurrent()) this.qdnaPanel.update(status); })
+      .catch(() => {
+        if (isCurrent()) this.qdnaPanel.update({ state: 'error', message: 'Q-DNA could not be verified or saved locally. Try again.' });
+      })
+      .finally(() => { if (!isCurrent() && this.qdnaAttempt === attempt) this.qdnaAttempt = null; });
   }
 
   refreshNetwork() {

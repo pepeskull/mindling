@@ -3,12 +3,18 @@ import {memoryViewStore} from '../memory/view-state.js';
 import { loadTraining, saveTraining, trainingSource } from '../training/persistence.js';
 import { reconcileEvolution } from '../preview/sandbox/engine.js';
 import { energyAt, migrateLocalEnergy } from '../economy/energy.js';
-import { migrateGameplay, dashboardLife } from '../app/gameplay-state.js';
+import { advanceGameplay, migrateGameplay, dashboardLife } from '../app/gameplay-state.js';
 import { loadResearchPermissions, saveResearchPermissions, assertResearchGrant } from '../autonomous/research-permissions.js';
 
 const DB_NAME = "mindling-db";
-const DB_VERSION = 3;
-const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay"];
+const DB_VERSION = 4;
+const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity"];
+const qdnaMarker = id => `qdna:${id}`;
+
+function addQdna(transaction, record) {
+  transaction.objectStore("qdnaIdentity").add(record);
+  transaction.objectStore("meta").add({ id: qdnaMarker(record.id), fingerprint: record.fingerprint });
+}
 
 export class MindlingDatabase {
   #db = null;
@@ -39,11 +45,12 @@ export class MindlingDatabase {
   async get(store, id) { return this.#request(store, "readonly", target => target.get(id)); }
   async getAll(store) { return this.#request(store, "readonly", target => target.getAll()); }
   async put(store, value) { return this.#request(store, "readwrite", target => target.put(value)); }
-  async changeGameplay(reducer, { identity = null, journal = null, researchGrant=null } = {}) {
+  async changeGameplay(reducer, { identity = null, journal = null, researchGrant=null, qdna = null } = {}) {
     if (!this.#db) throw Error('Database is not open');
     const names = ['gameplay', 'mindling', 'life', 'identity', 'neurons', 'synapses', 'memories', 'pathways', 'energyJournal', 'memorials', 'settings'];
     return new Promise((resolve, reject) => {
-      const tx = this.#db.transaction(names, 'readwrite'), data = {}; let next, error, pending = names.length;
+      const tx = this.#db.transaction(qdna ? [...names, 'qdnaIdentity', 'meta'] : names, 'readwrite'), data = {};
+      let next, error, pending = names.length;
       for (const name of names) {
         const request = tx.objectStore(name).getAll();
         request.onsuccess = () => {
@@ -75,6 +82,11 @@ export class MindlingDatabase {
               if (!data.identity.some(item => item.id === 'local-identity')) tx.objectStore('identity').put(identity);
               tx.objectStore('identity').put({ ...identity, id: `mindling:${identity.mindlingId}` });
             }
+            if (qdna) {
+              if (qdna.id !== identity?.mindlingId || qdna.id !== next.mind?.id ||
+                  qdna.id === initial.mind?.id || next.mind.life.lifeState !== 'ALIVE') throw Error('Q-DNA does not match the new Mindling.');
+              addQdna(tx, qdna);
+            }
             if (journal && next.mind) {
               if (data.energyJournal.some(item => item.id === journal.id)) throw Error('Activity already processed');
               const cost = energyAt(initial.mind.energy,next.now).remaining - next.mind.energy.remaining;
@@ -85,6 +97,41 @@ export class MindlingDatabase {
       }
       tx.oncomplete = () => resolve(next);
       tx.onabort = tx.onerror = () => reject(error || tx.error || Error('Gameplay could not be saved'));
+    });
+  }
+  readQdna(id) { return this.#accessQdna(id); }
+  commitQdnaMigration(record, matches) { return this.#accessQdna(record.id, { record, matches }); }
+
+  #accessQdna(id, migration) {
+    if (!this.#db) return Promise.reject(Error("Database is not open"));
+    return new Promise((resolve, reject) => {
+      const names = ['qdnaIdentity', 'meta', 'identity'];
+      const tx = this.#db.transaction(migration ? [...names, 'gameplay'] : names, migration ? 'readwrite' : 'readonly');
+      const scoped = tx.objectStore('identity').get(`mindling:${id}`);
+      const legacy = tx.objectStore('identity').get('local-identity');
+      const marker = tx.objectStore('meta').get(qdnaMarker(id));
+      const record = tx.objectStore('qdnaIdentity').get(id);
+      const gameplay = migration ? tx.objectStore('gameplay').get('primary') : null;
+      const requests = [scoped, legacy, marker, record, ...(gameplay ? [gameplay] : [])];
+      let pending = requests.length, result, error;
+      for (const request of requests) request.onsuccess = () => {
+        if (--pending) return;
+        const identity = scoped.result ?? (legacy.result?.mindlingId === id ? legacy.result : null);
+        result = { identity, marker: marker.result, record: record.result };
+        if (!migration || result.record || result.marker) return;
+        try {
+          const current = gameplay.result?.state;
+          if (current?.mind?.id !== id || current.mind.life.lifeState !== 'ALIVE' ||
+              advanceGameplay(current).mind.life.lifeState !== 'ALIVE' || !migration.matches(current.mind, identity)) {
+            throw Error('The active Mindling changed before Q-DNA could be saved.');
+          }
+          addQdna(tx, migration.record);
+          result.record = migration.record;
+          result.marker = { id: qdnaMarker(id), fingerprint: migration.record.fingerprint };
+        } catch (caught) { error = caught; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(error || tx.error || Error('Q-DNA could not be saved.'));
     });
   }
   async createMindling({ identity, pathways, mindling, neurons, synapses, life }) {
@@ -135,7 +182,7 @@ export class MindlingDatabase {
   async archiveDeceasedMindling({ mindling, life, memories }) {
     if (!this.#db) throw new Error("Database is not open");
     if (life.lifeState !== "DECEASED") throw new Error("Only a deceased Mindling can be archived");
-    const activeStores = STORES.filter(name => !["meta", "memorials"].includes(name));
+    const activeStores = STORES.filter(name => !["meta", "memorials", "qdnaIdentity"].includes(name));
     return new Promise((resolve, reject) => {
       const transaction = this.#db.transaction([...activeStores, "memorials"], "readwrite");
       transaction.objectStore("memorials").put({ id: `${mindling.mindlingId}-${life.deathTimestamp}`, mindling: structuredClone(mindling), life: structuredClone(life), memories: structuredClone(memories), archivedAt: new Date().toISOString() });
