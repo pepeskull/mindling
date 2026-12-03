@@ -7,6 +7,7 @@ import { DAILY_RESEARCH_PAUSE } from '../../autonomous/research-xp.js';
 import { conversationCopy } from '../../cognition/conversation-language.js';
 import { CognitiveEngine } from '../../cognition/cognitive-engine.js';
 import { EVENTS } from '../../app/events.js';
+import { dashboardLife } from '../../app/gameplay-state.js';
 import { energyCapacityForStage } from '../../economy/energy.js';
 import { PATHWAYS, DEFAULT_ORIGINS } from '../../pathways/pathways.js';
 import { LEARNING_INPUT_LIMIT } from '../../memory/content-integrity.js';
@@ -43,7 +44,8 @@ export class SandboxPreview extends EvolutionPreview {
     document.querySelector('[data-life-warning]').before(this.stabilityRow);
     document.querySelector('#app').classList.add('sandbox-mode');
     this.seedModel=this.state.mind?{nodes:this.state.mind.nodes,synapses:this.state.mind.synapses,stage:this.state.mind.stage}:null;
-    await super.start();if(this.disposed)return;
+    const legacyLife = this.state.mind?.life.lifeState === 'DECEASED' ? dashboardLife(this.state) : null;
+    await super.start({ legacyLife, legacyPreserved: false });if(this.disposed)return;
     this.timeline.pause();
     this.panel=document.createElement('details');this.panel.className='sandbox-controls glass-panel';this.panel.open=true;
     this.panel.innerHTML=`<summary>Development sandbox · isolated test data</summary><div class="sandbox-body"><a href="?stage-preview=1&preview-mode=demo">Replay automatic demonstration</a><p>Talk generates a knowledge-grounded response; Teach and Deep Training use the learning service. Your message and relevant selected memories may be sent to an external service. Claims are not fact-checked. Production data stays separate.</p><label>Test name <input data-test-name maxlength="40" value="Test Mindling"></label><fieldset class="sandbox-origin-pathways"><legend>Origin pathways · choose at least three</legend>${PATHWAYS.map(id=>`<label><input type="checkbox" data-test-pathway value="${id}" ${DEFAULT_ORIGINS.includes(id)?'checked':''}>${id}</label>`).join('')}</fieldset><button data-sandbox="new">Create new test Mindling…</button><div class="time-controls">${[1,12,24,168].map(h=>`<button data-hours="${h}">+${h===24?'1 day':h===168?'7 days':h+' hours'}</button>`).join('')}<button data-sandbox="clock">Reset simulated time offset</button></div><button data-sandbox="fixture">Run labelled learning fixture</button><button data-sandbox="reset">Reset preview gameplay…</button><pre data-diagnostics></pre><label>Inspect neuron <select data-node-selection></select></label><p data-node-info></p><p data-sandbox-status role="status">Create an isolated test Mindling to begin.</p><details><summary>XP history and recent learning</summary><pre data-history></pre></details></div>`;
@@ -51,7 +53,7 @@ export class SandboxPreview extends EvolutionPreview {
     this.listen(this.panel,'click',e=>{const button=e.target.closest('button');if(!button)return;this.action(async()=>{
       if(button.dataset.hours)return this.change(s=>advanceTime(s,Number(button.dataset.hours)));
       switch(button.dataset.sandbox){
-        case 'new': if(confirm('Create a new isolated test Mindling? The current test identity will be archived.'))await this.change(s=>newMindling(s,{name:this.panel.querySelector('[data-test-name]').value,pathways:[...this.panel.querySelectorAll('[data-test-pathway]:checked')].map(input=>input.value),confirmed:true}));this.panel.open=false;break;
+        case 'new': await this.beginNewMindling();break;
         case 'reset': if(confirm('Reset preview gameplay? Production data and the test player wallet are preserved.'))await this.change(s=>{const n=newMindling(s,{confirmed:true});n.origin=n.now;return n;});break;
         case 'clock':await this.change(resetClock);break;
         case 'fixture':await this.runFixture();break;
@@ -61,7 +63,6 @@ export class SandboxPreview extends EvolutionPreview {
     for(const button of document.querySelectorAll('[data-care]'))this.listen(button,'click',()=>this.action(()=>this.care(button.dataset.care)));
     for(const button of document.querySelectorAll('[data-input-mode],[data-activity-mode]'))this.listen(button,'click',()=>this.setActivity(button.dataset.inputMode||button.dataset.activityMode));
     this.listen(this.panel.querySelector('[data-node-selection]'),'change',e=>this.inspectNode(e.target.value));
-    this.listen(document.querySelector('[data-new-mindling]'),'click',()=>this.panel.querySelector('[data-sandbox="new"]').click());
     this.setActivity('TEACH');
     this.interaction.connect(this.host,{onTap:event=>{
       if(this.external?.tap(event))return;
@@ -70,17 +71,24 @@ export class SandboxPreview extends EvolutionPreview {
       if(hit!==undefined)this.events.emit(EVENTS.SCENE_SELECTION,hit);
     },onHover:event=>this.seed.hoverAt(event)});
     this.walletUI=new TestWalletUI(this);
+    this.neuralLegacy.enableRaise();
     this.renderState();
     this.energyTimer=setInterval(()=>{
       this.dashboard.tickCareCooldowns();
       if(this.external?.locked||this.busy||this.pendingMutations||!this.state.mind)return;
       const now=this.state.now+Math.max(0,Date.now()-this.state.wallAt),energy=this.state.mind.energy;
-      this.dashboard.renderEnergy(energy,now);
+      if (!this.neuralLegacy.visible) this.dashboard.renderEnergy(energy,now);
       if(eligibility({...this.state,now}).eligible)this.change(s=>s).catch(error=>this.status(error.message));
       else if(now>=energy.updatedAt+720000&&energy.remaining-energy.bonus<energyCapacityForStage(this.state.mind.stage))this.change(s=>s).catch(error=>this.status(error.message));
     },1000);
     this.lifeTimer=setInterval(()=>{if(!this.busy&&!this.pendingMutations&&!this.external?.locked)this.change(s=>s).catch(error=>this.status(error.message));},60_000);
     this.listen(document,'visibilitychange',()=>{if(!document.hidden&&!this.busy)this.change(s=>s).catch(error=>this.status(error.message));});
+  }
+  async beginNewMindling() {
+    if (confirm('Create a new isolated test Mindling? This replaces the current preview record.')) {
+      await this.change(s=>newMindling(s,{name:this.panel.querySelector('[data-test-name]').value,pathways:[...this.panel.querySelectorAll('[data-test-pathway]:checked')].map(input=>input.value),confirmed:true}));
+    }
+    this.panel.open = false;
   }
   listen(node,type,fn){node.addEventListener(type,event=>{if(!this.external?.locked)fn(event);},{signal:this.listeners.signal});}
   async action(fn,{feedback=true}={}){
@@ -190,6 +198,16 @@ export class SandboxPreview extends EvolutionPreview {
     this.cognition?.setActiveMindling(this.state.mind?.id || null);
     if(this.external?.locked)return;
     const m=this.state.mind;if(!m){this.dashboard.stageChip.setStage('—',{enabled:false});document.querySelectorAll('[data-stat]').forEach(el=>el.textContent='0');return;}
+    if (m.life.lifeState === 'DECEASED') {
+      this.walletUI?.close();
+      this.showNeuralLegacy(dashboardLife(this.state));
+      return;
+    }
+    if (this.neuralLegacy.visible) {
+      this.hideNeuralLegacy();
+      this.dashboard.openDashboard();
+      this.dashboard.show();
+    }
     if(this.identityId!==m.id){this.identityId=m.id;this.clearBrainActivity();this.seed.setSelection(null);this.countdown=new AutomaticNetworkCountdown();this.timeline.network.reset();}
     this.seed.update({nodes:m.nodes,synapses:m.synapses,stage:m.stage});
     const stage=m.stage;if(this.timeline.stage!==stage){this.timeline.select(stage);this.syncStage();this.host.dataset.stage=String(stage);}
@@ -197,19 +215,11 @@ export class SandboxPreview extends EvolutionPreview {
     this.dashboard.render({...m,developmentClock:'simulated',developmentNow:this.state.now,mindlingId:m.id,createdAt:new Date(m.createdAt).toISOString(),learningSession:learningSession(this),autonomousStatus:learningEngine(this).status,autonomousReason:learningEngine(this).diagnostics.reason,autonomousTask:learningEngine(this).diagnostics.topic,researchPermissions:researchPermissions(this)});
     this.presentation.stage=null;
     this.refreshNetwork();
-    const alive=m.life.lifeState==='ALIVE';
-    this.view.reduced=!alive||this.motion.matches;this.seed.setReducedMotion(!alive||this.motion.matches);
-    if(!alive){this.timeline.network.reset();this.countdown.started=true;}
-    document.querySelector('[data-memorial]').hidden=alive;
-    document.querySelector('[data-memorial-age]').textContent=alive?'':`Test identity ${m.id}`;
-    document.querySelector('[data-memorial-dates]').textContent=alive?'':`Died at ${new Date(m.life.deathAt).toISOString()}`;
-    document.querySelector('[data-new-mindling]').disabled=false;
-    document.querySelector('#mindling-input').disabled=!alive;
-    document.querySelector('#interaction-form button[type=submit]').disabled=!alive;
+    this.view.reduced=this.motion.matches;this.seed.setReducedMotion(this.motion.matches);
     document.querySelector('[data-download-profile]').disabled=true;
-    document.querySelectorAll('[data-care]').forEach(b=>{b.disabled=!alive;b.title=`Free preventive care; ${LIFE_RULES.care[b.dataset.care].cooldownHours}-hour virtual cooldown`;});
+    document.querySelectorAll('[data-care]').forEach(b=>{b.disabled=false;b.title=`Free preventive care; ${LIFE_RULES.care[b.dataset.care].cooldownHours}-hour virtual cooldown`;});
     this.dashboard.tickCareCooldowns();
-    document.querySelectorAll('[data-input-mode],[data-activity-mode]').forEach(b=>{b.disabled=!alive;b.title='Uses available Energy; no activity cooldown';});
+    document.querySelectorAll('[data-input-mode],[data-activity-mode]').forEach(b=>{b.disabled=false;b.title='Uses available Energy; no activity cooldown';});
     this.dashboard.renderEnergy(m.energy,this.state.now);
     this.updateInputAvailability();
     document.querySelector('[data-energy-progress]').hidden=false;
