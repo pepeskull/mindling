@@ -31,7 +31,8 @@ class StaticRoutes(SimpleHTTPRequestHandler):
         pass
 
 
-V3_FIXTURE = '''async () => {
+V3_FIXTURE = '''async version => {
+  version ??= 3;
   const {createLocalIdentity} = await import('/src/identity/identity.js');
   const {databaseConfig} = await import('/src/storage/database.js');
   const {createGameplayMindling, dashboardLife} = await import('/src/app/gameplay-state.js');
@@ -43,20 +44,25 @@ V3_FIXTURE = '''async () => {
   const wallet = '1'.repeat(32);
   state.mind.paymentWalletVersion = 1;
   state.mind.paymentWalletAddress = wallet;
-  const stores = databaseConfig.stores.filter(name => name !== 'qdnaIdentity');
+  const stores = databaseConfig.stores.filter(name => name !== 'qdnaEvents' && (version === 4 || name !== 'qdnaIdentity'));
+  const qdna = version === 4 ? await (await import('/src/identity/qdna-local.js')).prepareLocalQdna(identity,state.mind,'genesis') : null;
   const db = await new Promise((resolve,reject) => {
-    const r = indexedDB.open(databaseConfig.name, 3);
+    const r = indexedDB.open(databaseConfig.name, version);
     r.onupgradeneeded = () => stores.forEach(name => r.result.createObjectStore(name,{keyPath:'id'}));
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
   await new Promise((resolve,reject) => {
-    const tx = db.transaction(['gameplay','identity','memories','life','meta'],'readwrite');
+    const tx = db.transaction(['gameplay','identity','memories','life','meta',...(qdna?['qdnaIdentity']:[])],'readwrite');
     tx.objectStore('gameplay').put({id:'primary',state});
     tx.objectStore('identity').put(identity); // legacy alias only
     tx.objectStore('memories').put(state.mind.memories[0]);
     tx.objectStore('life').put(dashboardLife(state));
-    tx.objectStore('meta').put({id:'schema',version:3});
+    tx.objectStore('meta').put({id:'schema',version});
+    if(qdna){
+      tx.objectStore('qdnaIdentity').put(qdna);
+      tx.objectStore('meta').put({id:'qdna:'+identity.mindlingId,fingerprint:qdna.fingerprint});
+    }
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
   });
@@ -64,7 +70,7 @@ V3_FIXTURE = '''async () => {
   const {crv,kty,x,y} = identity.publicKey;
   const fingerprint = [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({crv,kty,x,y}))))]
     .map(byte => byte.toString(16).padStart(2,'0')).join('');
-  return {id:identity.mindlingId, wallet, fingerprint, memory:state.mind.memories[0].content};
+  return {id:identity.mindlingId, wallet, fingerprint, memory:state.mind.memories[0].content, qdna:qdna?.fingerprint, certificate:qdna?.certificate};
 }'''
 
 RACE = '''async () => {
@@ -147,7 +153,7 @@ def main(browser, base, expect):
     second.close()
     saved = page.evaluate(SAVED, fixture['id'])
     manifest = json.loads(saved['certificate'])['manifest']
-    assert saved['schema'] == 4 and saved['privateKey'] and manifest['activation'] == 'migration'
+    assert saved['schema'] == 5 and saved['privateKey'] and manifest['activation'] == 'migration'
     assert saved['id'] == fixture['id'] and saved['wallet'] == fixture['wallet'] and saved['memory'] == fixture['memory']
     assert manifest['classicalFingerprint'] == fixture['fingerprint']
 
@@ -183,6 +189,7 @@ def main(browser, base, expect):
     expect(page.locator('[data-qdna-helix]')).to_have_attribute('data-trusted-match', '')
     for viewport in [{'width':1280,'height':720}, {'width':390,'height':800}]:
         page.set_viewport_size(viewport)
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         height, content = page.locator('#qdna-view').evaluate('view => [view.clientHeight, view.scrollHeight]')
         assert content <= height, (viewport, height, content)
     page.get_by_role('button', name='My identity').click()
@@ -284,7 +291,7 @@ def stopped_migration_and_preview(browser, base, expect):
       };
       const objectStore = IDBTransaction.prototype.objectStore;
       IDBTransaction.prototype.objectStore = function(name) {
-        if (name === 'qdnaIdentity') { window.qdnaTouches++; throw Error('Stage Preview accessed Q-DNA'); }
+        if (['qdnaIdentity','qdnaEvents'].includes(name)) { window.qdnaTouches++; throw Error('Stage Preview accessed Q-DNA'); }
         return objectStore.call(this,name);
       };
     })()''')
@@ -382,6 +389,171 @@ def verifier(browser, base, expect, certificate, fingerprint):
     print('PASS independent /verify routing, reload, offline file selection/drop and fingerprint comparison')
 
 
+def living_v2(browser, base, expect):
+    context, page = setup(browser, base)
+    fixture = page.evaluate(V3_FIXTURE, 4)
+    page.goto(base + '/#quantum-dna')
+    expect(page.locator('[data-qdna-status]')).to_have_attribute('data-state', 'verified')
+    saved = page.evaluate(SAVED, fixture['id'])
+    assert saved['schema'] == 5 and saved['certificate'] == fixture['certificate']
+    assert saved['id'] == fixture['id'] and saved['wallet'] == fixture['wallet'] and saved['memory'] == fixture['memory']
+    assert saved['fingerprint'] == fixture['qdna'] and saved['privateKey']
+
+    def review_content(tab, text, purpose):
+        tab.get_by_role('button', name='Sign content', exact=True).click()
+        panel = tab.locator('#qdna-sign')
+        panel.get_by_label('Exact text').fill(text)
+        panel.get_by_label('Signing purpose').fill(purpose)
+        panel.get_by_role('button', name='Review', exact=True).click()
+        expect(panel.locator('[data-reviewed-material]')).to_have_text(text)
+        return panel
+
+    content = review_content(page, 'Exact bytes for verification', 'Document review')
+    content.get_by_label('Signing purpose').fill('Edited purpose')
+    expect(content.get_by_role('button', name='Approve and sign')).to_be_hidden()
+    content.get_by_role('button', name='Review', exact=True).click()
+    content.locator('[data-approve-sign]').evaluate('button => button.click()')
+    expect(content.locator('[data-signing-status]')).to_contain_text('fresh inline approval')
+    expect(content.locator('[data-exchange]')).to_be_hidden()
+    content.get_by_role('button', name='Review', exact=True).click()
+    content.get_by_role('button', name='Approve and sign').click()
+    expect(content.locator('[data-signing-status]')).to_contain_text('Both signatures saved')
+    signature = content.locator('[data-exchange-value]').input_value()
+    assert 'Exact bytes for verification' not in signature
+    assert json.loads(signature)['payload']['purpose'] == 'Edited purpose'
+
+    read_only = context.new_page()
+    read_only.add_init_script("indexedDB.open = () => { throw Error('Verifier accessed IndexedDB'); };")
+    read_only.goto(base + '/verify')
+    read_only.get_by_role('button', name='Signature', exact=True).click()
+    verification = read_only.locator('#verify-signature')
+    verification.locator('[data-artifact-file]').set_input_files({
+        'name':'signature.json', 'mimeType':'application/json', 'buffer':signature.encode()
+    })
+    verification.get_by_label('Exact original text').fill('Modified bytes')
+    verification.get_by_role('button', name='Verify signature').click()
+    expect(verification.locator('[role="status"]')).to_contain_text('differs from')
+    verification.get_by_label('Exact original text').fill('Exact bytes for verification')
+    verification.get_by_role('button', name='Verify signature').click()
+    expect(verification.locator('[role="status"]')).to_contain_text('Both signatures valid')
+
+    other = context.new_page()
+    other.goto(base + '/#quantum-dna')
+    expect(other.locator('[data-qdna-status]')).to_have_attribute('data-state', 'verified')
+    read_only.get_by_role('button', name='Proof of Life').click()
+    issuer = read_only.locator('#verify-proof')
+    issuer.get_by_label('Previously trusted fingerprint').fill(fixture['qdna'])
+    issuer.get_by_label('Challenge purpose').fill('Local proof test')
+    issuer.get_by_role('button', name='Create challenge').click()
+    challenge = issuer.locator('[data-exchange-value]').input_value()
+
+    def review_challenge(tab):
+        tab.get_by_role('button', name='Proof of Life', exact=True).click()
+        panel = tab.locator('#qdna-proof')
+        panel.locator('[data-proof-import] summary').click()
+        panel.locator('[data-proof-import] [data-artifact-paste]').fill(challenge)
+        panel.locator('[data-proof-import] [data-artifact-use]').click()
+        expect(panel.locator('[data-reviewed-purpose]')).to_have_text('Local proof test')
+        return panel
+
+    first = review_challenge(page)
+    duplicate = review_challenge(other)
+    first.get_by_role('button', name='Approve and sign').click()
+    duplicate.get_by_role('button', name='Approve and sign').click()
+    expect(first.locator('[data-signing-status]')).to_contain_text('Both signatures saved')
+    expect(duplicate.locator('[data-signing-status]')).to_contain_text('already been signed')
+    assert not duplicate.locator('[data-exchange-value]').first.input_value()
+    response = first.locator('[data-exchange-value]').first.input_value()
+    response_file = {'name':'proof.json', 'mimeType':'application/json', 'buffer':response.encode()}
+    issuer.locator('[data-artifact-file]').set_input_files(response_file)
+    expect(issuer.locator('[role="status"]')).to_contain_text('Current key possession verified')
+    issuer.locator('[data-artifact-file]').set_input_files(response_file)
+    expect(issuer.locator('[role="status"]')).to_contain_text('no matching pending challenge')
+    read_only.reload()
+    read_only.get_by_role('button', name='Proof of Life').click()
+    issuer.locator('[data-artifact-file]').set_input_files(response_file)
+    expect(issuer.locator('[role="status"]')).to_contain_text('no matching pending challenge')
+    read_only.close()
+
+    content = review_content(page, 'Failure fixture', 'Failed persistence')
+    page.evaluate('''async () => {
+      const {MindlingDatabase}=await import('/src/storage/database.js');
+      window.originalAppend = MindlingDatabase.prototype.appendQdnaEvent;
+      MindlingDatabase.prototype.appendQdnaEvent = async () => { throw Error('Injected persistence failure'); };
+    }''')
+    content.get_by_role('button', name='Approve and sign').click()
+    expect(content.locator('[data-signing-status]')).to_have_text('Injected persistence failure')
+    expect(content.locator('[data-exchange]')).to_be_hidden()
+    page.evaluate('''async () => {
+      const {MindlingDatabase}=await import('/src/storage/database.js');
+      MindlingDatabase.prototype.appendQdnaEvent = window.originalAppend;
+    }''')
+
+    left = review_content(page, 'Left tab message', 'Left approval')
+    other.get_by_role('button', name='Sign content', exact=True).click()
+    right = other.locator('#qdna-sign')
+    right.get_by_label('What are you signing?').select_option('document')
+    right.get_by_label('Document', exact=True).set_input_files({
+        'name':'fixture.txt', 'mimeType':'text/plain', 'buffer':b'Exact document bytes\r\n'
+    })
+    right.get_by_label('Signing purpose').fill('Right approval')
+    right.get_by_role('button', name='Review', exact=True).click()
+    expect(right.locator('[data-reviewed-material]')).to_contain_text('fixture.txt')
+    left.get_by_role('button', name='Approve and sign').click()
+    right.get_by_role('button', name='Approve and sign').click()
+    expect(left.locator('[data-signing-status]')).to_contain_text('Both signatures saved')
+    expect(right.locator('[data-signing-status]')).to_contain_text('Both signatures saved')
+    assert json.loads(right.locator('[data-exchange-value]').input_value())['payload']['contentType'] == 'document'
+    page.get_by_role('button', name='Timeline', exact=True).click()
+    expect(page.locator('[data-timeline-status]')).to_have_text('Signed history verified')
+    expect(page.locator('[data-timeline-events] li')).to_have_count(6)
+
+    queued = review_content(page, 'Queued approval', 'Death race')
+    other.evaluate('''() => {
+      navigator.locks.request('mindling-qdna-lifecycle', async () => {
+        await new Promise(resolve => { window.releaseLifecycle = resolve; });
+      });
+    }''')
+    other.wait_for_function('() => typeof window.releaseLifecycle === "function"')
+    other.evaluate(f'() => {{ window.queuedDeath = ({KILL})(); }}')
+    other.wait_for_function("async () => (await navigator.locks.query()).pending.some(lock => lock.name === 'mindling-qdna-lifecycle')")
+    queued.get_by_role('button', name='Approve and sign').click()
+    page.wait_for_function("async () => (await navigator.locks.query()).pending.filter(lock => lock.name === 'mindling-qdna-lifecycle').length >= 2")
+    other.evaluate('window.releaseLifecycle()')
+    other.evaluate('window.queuedDeath')
+    expect(queued.locator('[data-signing-status]')).to_contain_text('no longer available')
+    expect(queued.locator('[data-exchange]')).to_be_hidden()
+    page.reload()
+    expect(page.locator('[data-memorial]')).to_be_visible()
+    result = page.evaluate('''async fingerprint => {
+      const {MindlingDatabase} = await import('/src/storage/database.js');
+      const {verifyTimeline} = await import('/src/identity/qdna-timeline.js');
+      const db = await new MindlingDatabase().open();
+      const timeline = await verifyTimeline(await db.readQdnaTimeline(fingerprint));
+      db.close();
+      return { signed: timeline.signed.map(event => event.kind), local: timeline.observations.map(event => event.kind) };
+    }''', fixture['qdna'])
+    assert result['signed'] == ['quantum-signature', 'proof-of-life', 'quantum-signature', 'quantum-signature']
+    assert 'neural-legacy' in result['local']
+    archived = page.evaluate(SAVED, fixture['id'])
+    assert archived['certificate'] == fixture['certificate'] and archived['archive'] == fixture['memory']
+    assert page.evaluate('''async ({id, qdna, certificate}) => {
+      const {MindlingDatabase} = await import('/src/storage/database.js');
+      const {dashboardLife} = await import('/src/app/gameplay-state.js');
+      const {verifyTimeline} = await import('/src/identity/qdna-timeline.js');
+      const db = await new MindlingDatabase().open();
+      const {state} = await db.get('gameplay','primary');
+      await db.archiveDeceasedMindling({mindling:state.mind,life:dashboardLife(state),memories:state.mind.memories});
+      const timeline = await verifyTimeline(await db.readQdnaTimeline(qdna));
+      const saved = await db.get('qdnaIdentity',id);
+      db.close();
+      return timeline.signed.length === 4 && timeline.observations.filter(event => event.kind === 'neural-legacy').length === 1 &&
+        timeline.anchor.certificate === certificate && saved.certificate === certificate;
+    }''', fixture)
+    context.close()
+    print('PASS v4→v5, inline approval, replay protection, cross-tab timeline, persistence failure, death race and standalone V2 verification')
+
+
 if __name__ == '__main__':
     serving = '--serve' in sys.argv
     with ThreadingHTTPServer(('127.0.0.1', 8899 if serving else 0), partial(StaticRoutes, directory=ROOT)) as server:
@@ -398,5 +570,6 @@ if __name__ == '__main__':
                 certificate, fingerprint = main(browser, base, expect)
                 stopped_migration_and_preview(browser, base, expect)
                 verifier(browser, base, expect, certificate, fingerprint)
+                living_v2(browser, base, expect)
                 browser.close()
             server.shutdown()

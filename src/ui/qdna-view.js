@@ -1,8 +1,9 @@
 import { QuantumHelix } from './quantum-helix.js';
 import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.js';
+import { bindLivingIdentity } from './qdna-living-tools.js';
 
 export class QdnaView {
-  constructor(root, onCheck, signal) {
+  constructor(root, onCheck, signal, { db, activeMindling }) {
     this.root = root;
     this.find = selector => root.querySelector(selector);
     this.helix = new QuantumHelix(this.find('[data-qdna-helix]'), signal);
@@ -13,6 +14,17 @@ export class QdnaView {
     this.localVisual = { state: 'unavailable' };
     this.importedVisual = { state: 'idle' };
     this.importedButton = this.find('[data-qdna-mode="certificate"]');
+    this.v2Panels = new Map([
+      ['proof', this.find('#qdna-proof')], ['sign', this.find('#qdna-sign')], ['timeline', this.find('#qdna-timeline')]
+    ]);
+    this.living = bindLivingIdentity(root, db, () => {
+      const id = activeMindling();
+      const fingerprint = this.localVisual.result?.manifest.qdnaFingerprint;
+      return id && id === this.mindlingId && this.localVisual.state === 'verified' && fingerprint ? { id, fingerprint } : null;
+    }, (visual, step) => {
+      if (step) this.helix.verificationStep(step);
+      else { this.helix.setState(visual.state, visual.result); this.helix.setTrustedMatch(Boolean(visual.trusted)); }
+    }, signal);
     this.importer = bindCertificateVerifier(this.find('[data-certificate-verifier]'), {
       beginVerification: () => {
         this.importedVisual = { state: 'loading' };
@@ -66,10 +78,17 @@ export class QdnaView {
     this.mode = mode;
     this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
+    for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;
     for (const button of this.root.querySelectorAll('[data-qdna-mode]')) {
       button.setAttribute('aria-pressed', String(mode === button.dataset.qdnaMode));
     }
-    this.syncHelix();
+    if (this.v2Panels.has(mode)) {
+      this.living.updateControls();
+      this.living.show(mode);
+    } else {
+      this.living.hide();
+      this.syncHelix();
+    }
   }
 
   syncHelix() {
@@ -80,8 +99,10 @@ export class QdnaView {
   }
 
   setVisible(visible) {
+    if (!visible) this.living.hide();
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
+    if (visible && this.v2Panels.has(this.mode)) this.living.show(this.mode);
   }
 
   progress(step) {
@@ -97,6 +118,7 @@ export class QdnaView {
     this.localVisual = { state: active ? 'verified' : state, result };
     if (this.mindlingId !== mindlingId) {
       this.mindlingId = mindlingId;
+      this.living.reset();
       this.importedVisual = { state: 'idle' };
       this.importer.reset();
       this.importedButton.hidden = true;
@@ -124,6 +146,7 @@ export class QdnaView {
     activation.textContent = result?.valid ?
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
+    this.living.updateControls();
     if (this.mode === 'identity') this.syncHelix();
   }
 
