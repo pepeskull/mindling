@@ -307,10 +307,6 @@
 .qdna-verify .qdna-visual { height:clamp(240px,50vh,520px); }
 .qdna-verify input[type=file]::file-selector-button { background:var(--accent-muted); color:var(--accent); border:1px solid var(--border-hover); border-radius:5px; padding:7px 10px; cursor:pointer; }
 
-/* Keep identity navigation within the fixed footer, not above workspace content. */
-.site-footer .mindling-id { position:static; inset:auto; display:flex; align-items:center; flex-shrink:0; margin:0; padding:0; z-index:auto; }
-.site-footer .mindling-id:has(.qdna-gateway:not([hidden])) { z-index:auto; }
-.site-footer .footer-tagline { left:30%; right:30%; }
 .qdna-life-symbol { display:block; width:145px; height:145px; margin:8px auto 20px; border:0; outline:0; color:var(--accent); }
 .qdna-life-symbol .qdna-life-check { display:none; }
 .qdna-life-symbol[data-state=verified] .qdna-life-check { display:block; }
@@ -319,4 +315,33 @@
 @keyframes qdna-life-breathe { from { opacity:.55; } to { opacity:1; } }
 @media(prefers-reduced-motion:reduce) { .qdna-life-symbol { animation:none!important; } }
 .qdna-page .qdna-toolbar .qdna-external { margin:0; }
-@media(max-width:800px) { .gameplay-mode .site-footer .mindling-id:has(.qdna-gateway:not([hidden])) { position:static; inset:auto; display:flex; z-index:auto; } .site-footer .mindling-id { order:-1; } }
+
+/* Mindling ID: original lower-right menu position, outside footer and page content.
+   Absolute positioning is relative to .app-shell, never position:fixed. */
+.app-shell > .mindling-id {
+  position:absolute;
+  right:3.2vw;
+  bottom:34px;
+  left:auto;
+  margin:0;
+  display:flex;
+  align-items:center;
+  z-index:8;
+}
+.app-shell > .mindling-id .qdna-gateway { border-radius:6px; }
+.app-shell > .mindling-id .qdna-gateway:focus-visible { outline:1px solid var(--accent); outline-offset:3px; }
+@media(min-width:801px) {
+  /* Reserve the lower menu rail so the link never sits over workspace panels. */
+  .app-shell:has(.qdna-gateway:not([hidden])) :is(#qdna-view,#development-view,#memory-view,#network-view) { bottom:68px; }
+}
+@media(max-width:800px) {
+  .gameplay-mode .app-shell > .mindling-id:has(.qdna-gateway:not([hidden])) {
+    position:absolute;
+    display:flex;
+    right:auto;
+    left:12px;
+    bottom:calc(68px + env(safe-area-inset-bottom));
+  }
+  .input-active .gameplay-mode .app-shell > .mindling-id:has(.qdna-gateway:not([hidden])) { display:none; }
+  .app-shell:has(.qdna-gateway:not([hidden])) #network-view { bottom:calc(112px + env(safe-area-inset-bottom)); }
+}
