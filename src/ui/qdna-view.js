@@ -55,7 +55,7 @@ export class QdnaView {
     const importDetails = certificate.querySelector('details');
     exchange.querySelector('[data-exchange-work]').prepend(certificate);
     certificate.hidden = false;
-    importDetails.open = true;
+    importDetails.open = false;
     importDetails.querySelector('summary').textContent = 'Import identity certificate';
     for (const button of root.querySelectorAll('[data-qdna-mode]')) {
       button.addEventListener('click', () => this.setMode(button.dataset.qdnaMode), { signal });
@@ -102,6 +102,7 @@ export class QdnaView {
 
   setMode(mode) {
     this.helix.setState('idle');
+    this.explicitCheck = false;
     this.mode = mode;
     this.root.dataset.coreMode = mode;
     this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange'})[mode];
