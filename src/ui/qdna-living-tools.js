@@ -75,10 +75,10 @@ function bindApproval(root, signer, visual, label, signal) {
 
 function bindProofSigning(root, signer, visual, signal) {
   root.innerHTML = `
-    <p class="qdna-note">A fresh challenge demonstrates current possession of both Q-DNA keys only.</p>
-    <div data-proof-import>${artifactInput('Import challenge to sign')}</div>
+    <p class="qdna-note">Confirm control of both identity keys.</p>
+    <div data-proof-import>${artifactInput('Respond to a verification request')}</div>
     ${reviewMarkup('response')}
-    <details class="qdna-trust"><summary>Create or verify a challenge</summary><div data-proof-verifier></div></details>`;
+    <details class="qdna-trust"><summary>Verify another identity</summary><div data-proof-verifier></div></details>`;
   const approval = bindApproval(root, signer, visual, 'response', signal);
   const clearFile = bindArtifactInput(root.querySelector('[data-proof-import]'), text => {
     void approval.prepare(() => signer.prepareProof(text), review =>
@@ -91,13 +91,13 @@ function bindProofSigning(root, signer, visual, signal) {
 function bindContentSigning(root, signer, visual, signal) {
   root.innerHTML = `
     <form class="qdna-form">
-      <label>What are you signing?
+      <label>Choose what to sign
         <select name="kind"><option value="message">Message</option><option value="mindling-text">Mindling-generated text</option><option value="document">Local document</option></select>
       </label>
-      <label data-source-text>Exact text<textarea name="text" maxlength="65536"></textarea></label>
+      <label data-source-text>Message or content<textarea name="text" maxlength="65536"></textarea></label>
       <label data-source-file hidden>Document<input name="document" type="file"></label>
-      <label>Signing purpose<input name="purpose" maxlength="160" required></label>
-      <button type="submit">Review</button>
+      <label>Why are you signing?<input name="purpose" maxlength="160" required></label>
+      <button type="submit">Review content</button>
     </form>
     ${reviewMarkup('signature')}`;
   const form = root.querySelector('form');
@@ -127,9 +127,9 @@ function bindContentSigning(root, signer, visual, signal) {
 }
 
 const EVENT_NAMES = {
-  'first-verification': 'First observed certificate verification',
-  'proof-of-life': 'Proof of Life response signed',
-  'quantum-signature': 'Quantum Signature created',
+  'first-verification': 'Certificate checked',
+  'proof-of-life': 'Identity response signed',
+  'quantum-signature': 'Content signed',
   'neural-legacy': 'Neural Legacy'
 };
 

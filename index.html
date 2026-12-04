@@ -152,20 +152,23 @@
 
     <footer class="site-footer"><span>RAISE YOUR OWN AI.</span><span class="storage-status" role="status" hidden></span><nav class="footer-links" aria-label="Community and documentation"><a data-footer-link="x" href="https://x.com/playmindling" target="_blank" rel="noopener noreferrer">X</a><a data-footer-link="docs" href="/docs">DOCS</a></nav><p class="footer-tagline">It starts with a few neurons. What it becomes is up to you.</p></footer>
     <main id="qdna-view" class="qdna-page" aria-labelledby="qdna-title" hidden>
+      <header class="qdna-workspace-heading"><h1 id="qdna-title" tabindex="-1">Quantum DNA</h1><p class="qdna-identity" data-qdna-mindling></p></header>
       <div class="qdna-layout">
-        <div class="qdna-hero">
-          <header class="qdna-heading">
-            <p class="qdna-identity" data-qdna-mindling></p>
-            <h1 id="qdna-title" tabindex="-1">Quantum DNA</h1>
-          </header>
+        <aside class="qdna-workspace-nav glass-panel"><p class="qdna-eyebrow">01 / IDENTITY</p><div class="qdna-switch" role="group" aria-label="Quantum DNA view">
+              <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">Overview</button>
+              <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
+            </div><nav class="qdna-v2-nav" aria-label="Living identity">
+            <button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof">Proof of Life</button>
+            <button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign">Sign content</button>
+            <button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline">Timeline</button>
+          </nav></aside>
+        <div class="qdna-hero glass-panel">
+          <header class="qdna-heading"><p class="qdna-eyebrow">02 / QUANTUM STRUCTURE</p><h2>Living identity</h2></header>
           <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
         </div>
-        <div class="qdna-details" data-certificate-verifier>
-          <div class="qdna-toolbar">
-            <div class="qdna-switch" role="group" aria-label="Quantum DNA view">
-              <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">My identity</button>
-              <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
-            </div>
+        <div class="qdna-details glass-panel" data-certificate-verifier>
+          <p class="qdna-eyebrow">03 / IDENTITY TOOLS</p><div class="qdna-toolbar">
+            
             <div class="qdna-drop" data-drop>
               <input class="sr-only" id="qdna-import-file" data-certificate-file type="file" accept=".json,application/json">
               <label class="qdna-choose" for="qdna-import-file" title="Choose or drop a certificate to verify locally">
@@ -181,8 +184,8 @@
               <button type="button" data-qdna-copy aria-label="Copy full fingerprint">Copy</button>
             </div>
             <div class="qdna-actions">
-              <button type="button" data-qdna-check>Verify Q-DNA</button>
-              <button type="button" data-qdna-export disabled>Export Certificate</button>
+              <button type="button" data-qdna-check>Verify certificate</button>
+              <button type="button" data-qdna-export disabled>Export certificate</button>
             </div>
             <p class="sr-only" data-qdna-feedback role="status"></p>
             <details class="qdna-trust" data-qdna-details>
@@ -223,11 +226,7 @@
               <p class="qdna-note">Compare a fingerprint you already trust to check identity continuity.</p>
             </details>
           </section>
-          <nav class="qdna-v2-nav" aria-label="Living identity">
-            <button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof">Proof of Life</button>
-            <button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign">Sign content</button>
-            <button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline">Timeline</button>
-          </nav>
+          
           <section id="qdna-proof" class="qdna-v2-panel" aria-label="Proof of Life" hidden>
             <p class="qdna-note" data-v2-unavailable hidden>Signing requires a verified living identity and cross-tab locks.</p>
             <div data-v2-panel="proof"></div>

@@ -262,3 +262,31 @@
   .qdna-verify-shell { width: calc(100% - 36px); }
   .qdna-verify-brand { margin-bottom: 18px; }
 }
+
+/* Quantum Workspace: shared Memory panel treatment, stable columns. */
+.qdna-page { padding:20px clamp(20px,3.2vw,60px) 16px; background:var(--void); }
+.qdna-workspace-heading { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+.qdna-workspace-heading h1 { font-size:25px; font-weight:430; letter-spacing:-.7px; margin:0; }
+.qdna-page .qdna-layout { width:100%; min-height:calc(100% - 48px); grid-template-columns:minmax(155px,.65fr) minmax(0,2fr) minmax(300px,1.35fr); gap:17px; align-items:stretch; }
+.qdna-page :is(.qdna-workspace-nav,.qdna-hero,.qdna-details) { border:1px solid var(--border-subtle); border-radius:var(--radius); background:linear-gradient(135deg,rgba(16,18,20,.67),rgba(6,7,8,.55)); backdrop-filter:blur(22px) saturate(115%); min-width:0; }
+.qdna-workspace-nav,.qdna-page .qdna-details { padding:20px; margin:0; }
+.qdna-eyebrow { font-size:9px; font-weight:500; letter-spacing:.18em; color:var(--text-secondary); margin:0 0 14px; }
+.qdna-workspace-nav :is(.qdna-switch,.qdna-v2-nav) { display:grid; gap:6px; border:0; padding:0; margin:0 0 6px; }
+.qdna-workspace-nav button { text-align:left; width:100%; min-height:36px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--surface-glass); color:var(--text-primary); padding:8px 10px; font:12px var(--font); cursor:pointer; }
+.qdna-workspace-nav button[hidden] { display:none; }
+.qdna-workspace-nav button[aria-pressed=true] { background:var(--accent-muted); color:var(--accent); border-color:var(--border-hover); }
+.qdna-page .qdna-hero { display:flex; flex-direction:column; overflow:hidden; }
+.qdna-page .qdna-heading { padding:20px 24px 12px; }
+.qdna-heading h2 { font-size:17px; font-weight:430; margin:0; }
+.qdna-page .qdna-visual { flex:1; height:auto; min-height:340px; max-height:650px; }
+.qdna-page .qdna-toolbar { justify-content:flex-end; margin-bottom:18px; }
+.qdna-page .qdna-status { font-size:17px; }
+.qdna-page .qdna-v2-panel form { gap:12px; }
+.qdna-page .qdna-v2-panel :is(input,textarea,select) { padding:10px; }
+.qdna-page input[type=file]::file-selector-button { background:var(--accent-muted); color:var(--accent); border:1px solid var(--border-hover); border-radius:5px; padding:7px 10px; margin-right:8px; cursor:pointer; font:inherit; }
+.qdna-page :is(button,input,select,textarea,summary):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.qdna-page .qdna-events { max-height:none; gap:0; padding-left:12px; }
+.qdna-page .qdna-events li { position:relative; border-bottom:0; border-left:1px solid var(--border-hover); padding:0 0 22px 18px; }
+.qdna-page .qdna-events li::before { content:""; position:absolute; left:-4px; top:4px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
+@media(max-width:1000px) { .qdna-page .qdna-layout { grid-template-columns:minmax(0,1fr) minmax(280px,1fr); } .qdna-workspace-nav { grid-column:1/-1; } .qdna-workspace-nav :is(.qdna-switch,.qdna-v2-nav) { display:flex; flex-wrap:wrap; } .qdna-workspace-nav button { width:auto; } }
+@media(max-width:650px) { .qdna-page .qdna-layout { grid-template-columns:minmax(0,1fr); } .qdna-page .qdna-visual { min-height:220px; max-height:300px; } .qdna-page .qdna-details { padding:16px; } }
