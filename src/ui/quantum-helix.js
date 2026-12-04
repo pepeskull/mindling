@@ -29,6 +29,9 @@ export class QuantumHelix {
   c.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;this.sync();},{signal:s});c.addEventListener('webglcontextrestored',()=>{this.lost=false;this.resize();},{signal:s});
   this.setVisible(this.visible);
  }
+ cameraAction(action){if(!this.spherical||this.lost)throw Error('3D camera unavailable.'); if(action==='reset')this.spherical.setFromVector3(this.camera.position.clone().set(-110,-75,45));else this.spherical.radius=Math.max(45,Math.min(650,this.spherical.radius*(action==='in'?.8:1.25)));this.updateCamera();}
+ togglePause(){if(!this.renderer||this.lost)throw Error('3D animation unavailable.');this.paused=!this.paused;this.sync();return this.paused;}
+ async capture(){if(!this.renderer||this.lost||!this.visible)throw Error('3D capture unavailable.');this.paint(0,false);const url=this.canvas.toDataURL('image/png');if(url==='data:,')throw Error('Capture unavailable.');const a=document.createElement('a');a.href=url;a.download='mindling-dna.png';a.click();}
  updateCamera(){this.camera.position.setFromSpherical(this.spherical);this.camera.lookAt(0,0,0);this.sync();}
  resize(){if(!this.renderer||!this.visible||this.lost)return;const {width,height}=this.canvas.getBoundingClientRect();const w=Math.round(width),h=Math.round(height);if(!w||!h)return;
   this.camera.setFocalLength(50);this.camera.setViewOffset(1200,800,(w-1200)/-2,(h-800)/-2,w,h);this.camera.updateProjectionMatrix();
@@ -38,7 +41,7 @@ export class QuantumHelix {
  setState(state,results={}){this.state=state;this.results=results;this.canvas.dataset.phase=state;if(this.fallback)return this.fallback.setState(state,results);if(state!=='verified')this.setTrustedMatch(false);this.sync();}
  setTrustedMatch(v){if(this.fallback)return this.fallback.setTrustedMatch(v);this.canvas.toggleAttribute('data-trusted-match',Boolean(v&&this.state==='verified'));}
  verificationStep(step){if(this.fallback)return this.fallback.verificationStep(step);this.canvas.dataset.phase=step.phase;}
- sync(){if(!this.renderer||!this.post)return;const ready=this.visible&&!document.hidden&&!this.lost&&!this.signal.aborted&&this.canvas.width>0&&this.canvas.height>0;if(!ready||this.motion.matches){cancelAnimationFrame(this.frame);this.frame=null;this.last=null;this.canvas.dataset.motion=ready?'still':'paused';if(ready)this.paint(0,true);return;}this.canvas.dataset.motion='running';if(this.frame===null)this.frame=requestAnimationFrame(this.tick);}
+ sync(){if(!this.renderer||!this.post)return;const ready=this.visible&&!document.hidden&&!this.lost&&!this.signal.aborted&&this.canvas.width>0&&this.canvas.height>0;if(!ready||this.motion.matches||this.paused){cancelAnimationFrame(this.frame);this.frame=null;this.last=null;this.canvas.dataset.motion=ready?'still':'paused';if(ready)this.paint(0,true);return;}this.canvas.dataset.motion='running';if(this.frame===null)this.frame=requestAnimationFrame(this.tick);}
  tick=now=>{this.frame=requestAnimationFrame(this.tick);const dt=this.last==null?0:Math.min(.05,(now-this.last)/1000);this.last=now;this.paint(dt,false);};
  paint(dt,still){this.tint+=( (this.state==='verified'?.85:0)-this.tint)*(still?1:1-Math.exp(-dt*3));this.post.uniforms.verificationTint.value=this.tint;this.dna.render(dt);this.post.render(dt);this.renderer.setRenderTarget(this.target);this.renderer.render(this.scene,this.camera);this.renderer.setRenderTarget(null);this.renderer.render(this.scenePE,this.cameraPE);}
  dispose(){cancelAnimationFrame(this.frame);this.frame=null;this.observer?.disconnect();this.dna?.geometry.dispose();this.dna?.material.dispose();this.post?.obj.geometry.dispose();this.post?.obj.material.dispose();this.target?.dispose();this.renderer?.dispose();}

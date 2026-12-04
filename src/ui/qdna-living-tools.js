@@ -128,7 +128,7 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity) {
 function bindContentSigning(root, signer, visual, signal) {
   root.innerHTML = `
     <form class="qdna-form">
-      <label>Choose what to sign
+      <h2>Make it yours</h2><p class="qdna-note">Choose content, review the exact material, then approve both signatures.</p><label>Choose what to sign
         <select name="kind"><option value="message">Message</option><option value="mindling-text">Mindling-generated text</option><option value="document">Local document</option></select>
       </label>
       <label data-source-text>Message or content<textarea name="text" maxlength="65536"></textarea></label>
@@ -153,7 +153,7 @@ function bindContentSigning(root, signer, visual, signal) {
   const approval = bindApproval(root, signer, visual, 'signature', signal, artifact => {
     signed = artifact; result.hidden = false; result.querySelector('[data-local-result]').textContent = '';
   });
-  const invalidate = clear => { revision++; material = signed = null; result.hidden = true; approval.invalidate(clear); };
+  const invalidate = clear => { revision++; material = signed = null; result.hidden = true; approval.invalidate(true); };
   result.querySelector('button').addEventListener('click', async () => {
     if (!signed || !material) return;
     const current = ++revision, artifact = signed, bytes = material;
@@ -200,7 +200,7 @@ const EVENT_NAMES = {
 
 function bindTimeline(root, db, current, signal) {
   root.innerHTML = `
-    <label>Identity<select data-timeline-identity></select></label>
+    <h2>Identity journey</h2><label>Identity<select data-timeline-identity></select></label>
     <p class="qdna-note" data-timeline-status role="status"></p>
     <ol class="qdna-events" data-timeline-events></ol>
     <details class="qdna-trust"><summary>About local history</summary>
@@ -239,7 +239,7 @@ function bindTimeline(root, db, current, signal) {
         const meta = document.createElement('small');
         title.textContent = entry.title;
         meta.textContent = `${new Date(entry.at).toLocaleString()} · ${entry.label}`;
-        item.append(title, meta);
+        const marker=document.createElement('span'); marker.className='qdna-event-marker'; marker.textContent=entry.label==='Local observation'?'○':'◇'; marker.setAttribute('aria-hidden','true'); item.append(marker,title, meta);
         list.append(item);
       }
     } catch (error) { if (valid()) status.textContent = error.message; }
@@ -288,7 +288,7 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (previous === 'proof') proof.invalidate(false);
       if (previous === 'sign') sign.invalidate(false);
     },
-    reset() { this.hide(); proof.reset(); sign.reset(); },
+    reset() { this.hide(); proof.reset(); sign.reset(); for(const key of Object.keys(states)) delete states[key]; },
     updateControls() {
       const allowed = signer.available;
       for (const control of root.querySelectorAll('[data-proof-import] :is(input,textarea,button), [data-v2-panel="sign"] form :is(input,select,textarea,button)')) {
