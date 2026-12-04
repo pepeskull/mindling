@@ -7,6 +7,13 @@ export class QdnaView {
     this.root = root;
     this.find = selector => root.querySelector(selector);
     this.helix = new QuantumHelix(this.find('[data-qdna-helix]'), signal);
+    this.focus = this.find('[data-core-focus]');
+    this.focus.addEventListener('click', () => this.setFocus(this.focus.getAttribute('aria-pressed') !== 'true'), { signal });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') this.setFocus(false); }, { signal });
+    for (const button of root.querySelectorAll('[data-camera]')) button.addEventListener('click', async () => {
+      const status = this.find('[data-camera-status]');
+      try { await this.helix.ready; if (signal.aborted || root.hidden) return; const action = button.dataset.camera; if (action === 'capture') await this.helix.capture(); else if (action === 'pause') { const paused = this.helix.togglePause(); button.textContent = paused ? 'Resume' : 'Pause'; button.setAttribute('aria-pressed', String(paused)); } else this.helix.cameraAction(action); status.textContent = ''; } catch (error) { status.textContent = error.message; }
+    }, { signal });
     this.fingerprint = this.find('#qdna-fingerprint');
     this.feedback = this.find('[data-qdna-feedback]');
     this.copy = this.find('[data-qdna-copy]');
@@ -74,8 +81,22 @@ export class QdnaView {
     }, { once: true });
   }
 
+  setFocus(value) {
+    this.root.classList.toggle('qdna-focus', value);
+    this.focus.setAttribute('aria-pressed', String(value));
+    this.focus.textContent = value ? 'Exit focus' : 'Focus';
+  }
+
+  drawImprint(fingerprint) {
+    const svg = this.find('[data-imprint]'); svg.replaceChildren();
+    if (!/^[a-f0-9]{96}$/i.test(fingerprint)) return;
+    for (let i=0;i<16;i++) { const n=parseInt(fingerprint.slice(i*6,i*6+6),16); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); for(const [k,val] of Object.entries({cx:60,cy:60,r:8+i*3,fill:'none',stroke:'currentColor','stroke-width':1+n%2,'stroke-opacity':.3+(n%50)/100,'stroke-dasharray':(2+n%17)+' '+(3+(n>>5)%13),transform:'rotate('+(n%360)+' 60 60)'})) c.setAttribute(k,val); svg.append(c); }
+  }
+
   setMode(mode) {
     this.mode = mode;
+    this.root.dataset.coreMode = mode;
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity'})[mode];
     this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;
@@ -99,7 +120,7 @@ export class QdnaView {
   }
 
   setVisible(visible) {
-    if (!visible) this.living.hide();
+    if (!visible) { this.living.hide(); this.setFocus(false); }
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
     if (visible && this.v2Panels.has(this.mode)) this.living.show(this.mode);
@@ -140,6 +161,7 @@ export class QdnaView {
     this.find('[data-qdna-export]').disabled = !this.certificate;
     const fingerprint = result?.valid ? result.manifest.qdnaFingerprint : '';
     this.fingerprint.textContent = fingerprint;
+    this.drawImprint(fingerprint);
     this.find('[data-qdna-short]').textContent = fingerprint ? `${fingerprint.slice(0, 12)}…${fingerprint.slice(-8)}` : '';
     this.find('[data-qdna-fingerprint]').hidden = this.find('[data-qdna-full]').hidden = !fingerprint;
     const activation = this.find('[data-qdna-activation]');
