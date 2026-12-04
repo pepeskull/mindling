@@ -170,6 +170,26 @@ def main(browser, base, expect):
         page.get_by_role('button', name='Export Certificate').click()
     certificate = downloading.value.path().read_bytes()
     assert certificate.decode().strip() == saved['certificate']
+    expect(page.locator('[data-qdna-details]')).not_to_have_attribute('open', '')
+    expect(page.locator('[data-qdna-short]')).to_have_text(first['fingerprint'][:12] + '…' + first['fingerprint'][-8:])
+    page.locator('#qdna-import-file').set_input_files({
+        'name':'qdna.json','mimeType':'application/json','buffer':certificate
+    })
+    expect(page.locator('#qdna-identity-panel')).to_be_hidden()
+    expect(page.locator('#qdna-certificate-panel')).to_be_visible()
+    expect(page.locator('[data-verify-status]')).to_have_text('Valid self-signed certificate')
+    page.locator('#qdna-import-trusted').fill(first['fingerprint'])
+    expect(page.locator('[data-comparison]')).to_have_text('Fingerprint matched')
+    expect(page.locator('[data-qdna-helix]')).to_have_attribute('data-trusted-match', '')
+    for viewport in [{'width':1280,'height':720}, {'width':390,'height':800}]:
+        page.set_viewport_size(viewport)
+        height, content = page.locator('#qdna-view').evaluate('view => [view.clientHeight, view.scrollHeight]')
+        assert content <= height, (viewport, height, content)
+    page.get_by_role('button', name='My identity').click()
+    expect(page.locator('#qdna-certificate-panel')).to_be_hidden()
+    expect(page.locator('#qdna-identity-panel')).to_be_visible()
+    expect(page.locator('[data-qdna-helix]')).not_to_have_attribute('data-trusted-match', '')
+    page.set_viewport_size({'width':1280,'height':720})
 
     page.evaluate(KILL)
     page.reload()

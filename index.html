@@ -160,49 +160,68 @@
           </header>
           <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
         </div>
-        <div class="qdna-details">
-          <p class="qdna-status" data-qdna-status role="status">Q-DNA unavailable</p>
-          <dl class="qdna-signatures">
-            <div><dt>ECDSA P-256</dt><dd data-qdna-classical>—</dd></div>
-            <div><dt>ML-DSA-65</dt><dd data-qdna-pq>—</dd></div>
-          </dl>
-          <p class="qdna-note" data-qdna-activation hidden></p>
-          <div class="qdna-fingerprint" data-qdna-fingerprint hidden>
-            <div><span>SHA-384 fingerprint</span><button type="button" data-qdna-copy>Copy</button></div>
-            <code id="qdna-fingerprint"></code>
-          </div>
-          <div class="qdna-actions">
-            <button type="button" data-qdna-check>Verify Q-DNA</button>
-            <button type="button" data-qdna-export disabled>Export Certificate</button>
-          </div>
-          <p class="qdna-note qdna-feedback" data-qdna-feedback role="status"></p>
-          <details class="qdna-trust">
-            <summary>What verification proves</summary>
-            <p class="qdna-note">This self-signed certificate confirms the signed identity data. Checking current key possession or identity continuity requires separate evidence.</p>
-          </details>
-          <section class="qdna-certificate" data-certificate-verifier aria-labelledby="qdna-certificate-title">
-            <h2 id="qdna-certificate-title">Verify a certificate</h2>
+        <div class="qdna-details" data-certificate-verifier>
+          <div class="qdna-toolbar">
+            <div class="qdna-switch" role="group" aria-label="Quantum DNA view">
+              <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">My identity</button>
+              <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
+            </div>
             <div class="qdna-drop" data-drop>
-              <input class="sr-only" id="qdna-import-file" data-certificate-file type="file" accept=".json,application/json" aria-describedby="qdna-import-drop-label">
-              <label class="qdna-choose" for="qdna-import-file">Choose certificate</label>
-              <span id="qdna-import-drop-label">Or drop it here. Verification stays in this browser.</span>
+              <input class="sr-only" id="qdna-import-file" data-certificate-file type="file" accept=".json,application/json">
+              <label class="qdna-choose" for="qdna-import-file" title="Choose or drop a certificate to verify locally">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg>
+                Import certificate
+              </label>
             </div>
+          </div>
+          <section id="qdna-identity-panel" aria-label="My identity">
+            <p class="qdna-status" data-qdna-status role="status">Q-DNA unavailable</p>
+            <div class="qdna-fingerprint-row" data-qdna-fingerprint hidden>
+              <div><span>Fingerprint</span><code data-qdna-short></code></div>
+              <button type="button" data-qdna-copy aria-label="Copy full fingerprint">Copy</button>
+            </div>
+            <div class="qdna-actions">
+              <button type="button" data-qdna-check>Verify Q-DNA</button>
+              <button type="button" data-qdna-export disabled>Export Certificate</button>
+            </div>
+            <p class="sr-only" data-qdna-feedback role="status"></p>
+            <details class="qdna-trust" data-qdna-details>
+              <summary>Identity details</summary>
+              <dl class="qdna-signatures">
+                <div><dt>ECDSA P-256</dt><dd data-qdna-classical>—</dd></div>
+                <div><dt>ML-DSA-65</dt><dd data-qdna-pq>—</dd></div>
+              </dl>
+              <p class="qdna-note" data-qdna-activation hidden></p>
+              <div class="qdna-fingerprint" data-qdna-full hidden>
+                <span>SHA-384 fingerprint</span>
+                <code id="qdna-fingerprint"></code>
+              </div>
+              <p class="qdna-note">Both signatures validate the certificate. Current key possession is a separate check.</p>
+            </details>
+          </section>
+          <section id="qdna-certificate-panel" aria-label="Imported certificate" hidden>
             <p class="qdna-status" data-verify-status role="status" hidden></p>
-            <dl class="qdna-signatures" data-cert-signatures hidden>
-              <div><dt>ECDSA P-256</dt><dd data-classical>—</dd></div>
-              <div><dt>ML-DSA-65</dt><dd data-post-quantum>—</dd></div>
-            </dl>
-            <dl class="qdna-verify-details" data-certificate-details hidden>
-              <dt>Mindling ID</dt><dd data-mindling-id></dd>
-              <dt>Certificate version</dt><dd data-version></dd>
-              <dt data-fingerprint-block>SHA-384 fingerprint</dt>
-              <dd class="qdna-fingerprint" data-fingerprint-block><code data-fingerprint></code></dd>
-            </dl>
-            <div class="qdna-trust">
-              <label class="qdna-fingerprint-label" for="qdna-import-trusted">Trusted fingerprint (optional)</label>
-              <input type="text" id="qdna-import-trusted" data-trusted-fingerprint autocomplete="off" spellcheck="false" maxlength="100">
-              <p class="qdna-note" data-comparison role="status"></p>
+            <p class="qdna-import-id" data-mindling-id hidden></p>
+            <div class="qdna-trust qdna-compare">
+              <div class="qdna-compare-label">
+                <label for="qdna-import-trusted">Trusted fingerprint <span>(optional)</span></label>
+                <p class="qdna-note" data-comparison role="status"></p>
+              </div>
+              <input type="text" id="qdna-import-trusted" data-trusted-fingerprint autocomplete="off" spellcheck="false" maxlength="100" placeholder="Paste SHA-384 fingerprint">
             </div>
+            <details class="qdna-trust" data-qdna-import-details>
+              <summary>Certificate details</summary>
+              <dl class="qdna-signatures" data-cert-signatures hidden>
+                <div><dt>ECDSA P-256</dt><dd data-classical>—</dd></div>
+                <div><dt>ML-DSA-65</dt><dd data-post-quantum>—</dd></div>
+              </dl>
+              <dl class="qdna-verify-details" data-certificate-details hidden>
+                <dt>Certificate version</dt><dd data-version></dd>
+                <dt data-fingerprint-block>SHA-384 fingerprint</dt>
+                <dd class="qdna-fingerprint" data-fingerprint-block><code data-fingerprint></code></dd>
+              </dl>
+              <p class="qdna-note">Compare a fingerprint you already trust to check identity continuity.</p>
+            </details>
           </section>
         </div>
       </div>
