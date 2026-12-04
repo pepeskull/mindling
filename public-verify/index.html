@@ -22,9 +22,9 @@
         </header>
         <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
       </div>
-      <div class="qdna-details">
+      <div class="qdna-details" data-certificate-verifier>
         <div class="qdna-drop" data-drop>
-          <input class="sr-only" id="qdna-file" type="file" accept=".json,application/json" aria-describedby="qdna-drop-label">
+          <input class="sr-only" id="qdna-file" data-certificate-file type="file" accept=".json,application/json" aria-describedby="qdna-drop-label">
           <label class="qdna-choose" for="qdna-file">Choose certificate</label>
           <span id="qdna-drop-label">Or drop a certificate here. Verification stays in this browser.</span>
         </div>
@@ -43,7 +43,7 @@
           <summary>Compare trusted fingerprint</summary>
           <p class="qdna-note">A valid self-signed certificate confirms the signed data. Use a full fingerprint you already trust to check identity continuity.</p>
           <label class="sr-only" for="trusted-fingerprint">Previously trusted SHA-384 fingerprint</label>
-          <input type="text" id="trusted-fingerprint" autocomplete="off" spellcheck="false" maxlength="100">
+          <input type="text" id="trusted-fingerprint" data-trusted-fingerprint autocomplete="off" spellcheck="false" maxlength="100">
           <p class="qdna-note" data-comparison role="status"></p>
         </details>
         <noscript><p class="qdna-note">Enable JavaScript to verify a certificate locally.</p></noscript>
