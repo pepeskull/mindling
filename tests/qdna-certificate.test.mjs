@@ -45,10 +45,16 @@ test('hybrid verification rejects alteration of either signature or the signed m
     const wrong = Buffer.from(changed.signatures[algorithm], 'base64url');
     wrong[0] ^= 1;
     changed.signatures[algorithm] = wrong.toString('base64url');
-    const result = await verifyQdnaCertificate(JSON.stringify(changed));
+    const progress = [];
+    const result = await verifyQdnaCertificate(JSON.stringify(changed), step => progress.push(step));
     assert(!result.valid);
     assert.equal(result[algorithm], false);
     assert.equal(result[algorithm === 'classical' ? 'postQuantum' : 'classical'], true);
+    assert.deepEqual(progress, [
+      { phase: 'classical', valid: undefined }, { phase: 'classical', valid: result.classical },
+      { phase: 'postQuantum', valid: undefined }, { phase: 'postQuantum', valid: result.postQuantum },
+      { phase: 'binding', valid: undefined }, { phase: 'binding', valid: true }
+    ]);
   }
   const changed = JSON.parse(record.certificate);
   changed.manifest.activatedAt = '2026-01-01T00:00:00.000Z';

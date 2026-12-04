@@ -45,7 +45,7 @@ export class Dashboard {
   #onCancelClarification;
   #interaction = null;
 
-  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, readOnly = false, careClock=Date.now } = {}) {
+  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, readOnly = false, careClock=Date.now } = {}) {
     for(const node of document.querySelectorAll('[data-activity-mode], [data-input-mode]')){
       const mode=node.dataset.activityMode||node.dataset.inputMode,policy=LIFE_RULES.activity[mode];if(!policy)continue;
       const reward=activityReward(mode),label=`${policy.label}: ${policy.energyCost} Energy · +${reward} XP`;
@@ -59,6 +59,8 @@ export class Dashboard {
     this.#development = new DevelopmentView(document.querySelector("#development-view"));
     this.integration=new IntegrationView(document.querySelector('#network-view'));
     this.#onViewChange = onViewChange;
+    this.onQuantumDnaView = onQuantumDnaView;
+    this.quantumDnaGateway = document.querySelector('[data-qdna-gateway]');
     this.#readOnly = readOnly;
     this.#events = events;
     this.#onInput = onInput;
@@ -93,6 +95,12 @@ export class Dashboard {
     this.#listen(document.querySelector("[data-view='memories']"), "click", () => this.#setPrimaryView("memories"));
     this.#listen(document.querySelector("[data-view='dashboard']"), "click", event => { event.preventDefault(); this.#setPrimaryView("dashboard"); });
     this.#listen(document.querySelector("[data-view=network]"), "click", () => this.#setPrimaryView("network"));
+    if (onQuantumDnaView) this.#listen(this.quantumDnaGateway, 'click', event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      this.#setPrimaryView('quantum-dna');
+      document.querySelector('#qdna-title').focus();
+    });
     document.querySelectorAll("[data-mobile-view]").forEach(button => this.#listen(button, "click", () => this.#openMobileView(button.dataset.mobileView)));
     this.#listen(document.querySelector("[data-download-profile]"), "click", () => { if (this.#state) downloadMindlingProfile(this.#state, this.#life); });
     this.#listen(document.querySelector('[data-dismiss-talk]'),'click',()=>{this.#onCancelClarification?.();this.#interaction=null;document.querySelector('[data-talk-response]').hidden=true;this.#refreshNotifications();if(this.talkOpenedPanel)document.querySelector('.right-panel').classList.remove('mobile-open');this.talkOpenedPanel=false;});
@@ -101,7 +109,7 @@ export class Dashboard {
     const restore=()=>{
       let view=location.hash.slice(1)||'dashboard';
       if(view==='integration'){view='network';history.replaceState(history.state,'','#network');}
-      if(['dashboard','development','memories','network'].includes(view))this.#setPrimaryView(view,false);
+      if ((view === 'quantum-dna' && onQuantumDnaView) || ['dashboard','development','memories','network'].includes(view)) this.#setPrimaryView(view, false);
     };
     this.#listen(window,'hashchange',restore);this.#listen(window,'popstate',restore);restore();
     this.#listen(document,'visibilitychange',()=>this.tickCareCooldowns());
@@ -119,7 +127,7 @@ export class Dashboard {
     document.querySelector('[data-energy-reset]').textContent = 'No saved energy information';
     document.querySelector('[data-life-warning] span').textContent = 'No saved Life Status available.';
     document.querySelector('[data-life-status-title]').textContent = 'Mindling — Life Status';
-    document.querySelector('.mindling-id').textContent = '';
+    document.querySelector('[data-static-mindling-id]').textContent = '';
     this.#renderPathways();
     this.stageChip.setName(null);
     this.stageChip.setStage('—',{enabled:false});
@@ -157,7 +165,10 @@ export class Dashboard {
     this.#renderPathways(state);
     if (!state.name) return;
     document.querySelector("[data-life-status-title]").textContent = `${state.name} — Life Status`;
-    document.querySelector(".mindling-id").textContent = state.mindlingId;
+    if (this.onQuantumDnaView) {
+      this.quantumDnaGateway.querySelector('[data-qdna-gateway-id]').textContent = state.mindlingId;
+      this.quantumDnaGateway.hidden = false;
+    } else document.querySelector('[data-static-mindling-id]').textContent = state.mindlingId;
     document.querySelector("[data-profile-filename]").textContent = safeProfileFilename(state.name);
     this.#renderMemoryDevelopment();
   }
@@ -196,6 +207,13 @@ export class Dashboard {
     document.querySelector("#memory-view").hidden = !memory;
     this.#memoryMap.setVisible(memory);
     document.querySelector("#app").classList.toggle("memory-mode", memory);
+    if (this.onQuantumDnaView) {
+      const active = view === 'quantum-dna';
+      document.querySelector('#app').classList.toggle('quantum-dna-mode', active);
+      if (active) this.quantumDnaGateway.setAttribute('aria-current', 'page');
+      else this.quantumDnaGateway.removeAttribute('aria-current');
+      this.onQuantumDnaView(active);
+    }
     document.querySelectorAll("[data-view]").forEach(item => { const active = item.dataset.view === view; item.classList.toggle("active", active); if (active) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current"); });
     document.querySelectorAll("[data-mobile-view]").forEach(item => item.classList.toggle("active", item.dataset.mobileView === view));
     this.#onViewChange?.(view);

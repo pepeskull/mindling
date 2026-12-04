@@ -122,7 +122,7 @@
         </section>
         <section class="compact-section social-status" aria-labelledby="social-title"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m13 10v-2a4 4 0 0 0-3-3.9m0-11.2a4 4 0 0 1 0 7.8"/></svg><b id="social-title">Social Status</b></span><em>Not Connected</em></section>
         <section class="talk-response" data-talk-response aria-labelledby="talk-response-title" hidden><header><h2 id="talk-response-title">Mindling</h2><button type="button" data-dismiss-talk aria-label="Dismiss response">×</button></header><p data-talk-status role="status" aria-live="polite"></p><div data-talk-content aria-live="polite"></div></section>
-        <section class="mindling-file" aria-labelledby="mindling-file-title"><p id="mindling-file-title">Mindling File</p><strong data-profile-filename>Mindling.md</strong><button class="qdna-trigger" type="button" data-qdna-open aria-haspopup="dialog" hidden>Quantum DNA</button><button type="button" data-download-profile>Download</button></section>
+        <section class="mindling-file" aria-labelledby="mindling-file-title"><p id="mindling-file-title">Mindling File</p><strong data-profile-filename>Mindling.md</strong><button type="button" data-download-profile>Download</button></section>
         <p class="control-hint"><span>↔</span> Drag to rotate &nbsp;·&nbsp; scroll to zoom</p>
       </aside>
       <form class="interaction glass-panel" id="interaction-form">
@@ -141,33 +141,49 @@
     <section id="memory-view" class="memory-view neural-memory-view" aria-label="Neural Memory" hidden></section>
     <section id="network-view" class="integration-view" aria-label="Mindling Network" hidden></section>
 
-    <p class="mindling-id" aria-label="Mindling ID"></p>
+    <p class="mindling-id">
+      <span data-static-mindling-id></span>
+      <a class="qdna-gateway" href="#quantum-dna" data-qdna-gateway hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a9 9 0 0 1 17-2m1 4c0 3-.3 5.5-1.6 8M3 13v2m3 3c1.3-2.3 1-4.1 1-7a5 5 0 0 1 10 0c0 4-.5 7-2 10m-5 .4c1.5-2.4 2-5.3 2-9.4v-1"/></svg>
+        <span class="sr-only">Open Quantum DNA for </span><span data-qdna-gateway-id></span>
+      </a>
+    </p>
     <nav class="mobile-nav glass-line" aria-label="Mobile navigation"><button type="button" data-mobile-view="dashboard" class="active">Dashboard</button><button type="button" data-mobile-view="development">Development</button><button type="button" data-mobile-view="memories">Memory</button><button type="button" data-mobile-view="network">Network</button></nav>
 
     <footer class="site-footer"><span>RAISE YOUR OWN AI.</span><span class="storage-status" role="status" hidden></span><nav class="footer-links" aria-label="Community and documentation"><a data-footer-link="x" href="https://x.com/playmindling" target="_blank" rel="noopener noreferrer">X</a><a data-footer-link="docs" href="/docs">DOCS</a></nav><p class="footer-tagline">It starts with a few neurons. What it becomes is up to you.</p></footer>
-    <dialog class="qdna-dialog glass-panel" data-qdna-panel aria-labelledby="qdna-title">
-      <header class="qdna-heading">
-        <h2 id="qdna-title">Mindling Quantum DNA (Q-DNA)</h2>
-        <button type="button" data-qdna-close aria-label="Close Quantum DNA">×</button>
-      </header>
-      <p class="qdna-status" data-qdna-status role="status"></p>
-      <dl class="qdna-signatures">
-        <div><dt>ECDSA P-256</dt><dd data-qdna-classical>—</dd></div>
-        <div><dt>ML-DSA-65 · NIST FIPS 204 · Category 3</dt><dd data-qdna-pq>—</dd></div>
-      </dl>
-      <p class="qdna-note" data-qdna-activation hidden></p>
-      <div class="qdna-fingerprint" data-qdna-fingerprint hidden>
-        <label for="qdna-fingerprint">SHA-384 Q-DNA fingerprint</label>
-        <div><input id="qdna-fingerprint" readonly spellcheck="false"><button type="button" data-qdna-copy>Copy</button></div>
+    <main id="qdna-view" class="qdna-page" aria-labelledby="qdna-title" hidden>
+      <div class="qdna-layout">
+        <div class="qdna-hero">
+          <header class="qdna-heading">
+            <p class="qdna-identity" data-qdna-mindling></p>
+            <h1 id="qdna-title" tabindex="-1">Quantum DNA</h1>
+          </header>
+          <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
+        </div>
+        <div class="qdna-details">
+          <p class="qdna-status" data-qdna-status role="status">Q-DNA unavailable</p>
+          <dl class="qdna-signatures">
+            <div><dt>ECDSA P-256</dt><dd data-qdna-classical>—</dd></div>
+            <div><dt>ML-DSA-65</dt><dd data-qdna-pq>—</dd></div>
+          </dl>
+          <p class="qdna-note" data-qdna-activation hidden></p>
+          <div class="qdna-fingerprint" data-qdna-fingerprint hidden>
+            <div><span>SHA-384 fingerprint</span><button type="button" data-qdna-copy>Copy</button></div>
+            <code id="qdna-fingerprint"></code>
+          </div>
+          <div class="qdna-actions">
+            <button type="button" data-qdna-check>Verify Q-DNA</button>
+            <button type="button" data-qdna-export disabled>Export Certificate</button>
+          </div>
+          <p class="qdna-note qdna-feedback" data-qdna-feedback role="status"></p>
+          <a class="qdna-secondary" href="/verify">Open Certificate Verifier <span aria-hidden="true">↗</span></a>
+          <details class="qdna-trust">
+            <summary>What verification proves</summary>
+            <p class="qdna-note">This self-signed certificate confirms the signed identity data. Checking current key possession or identity continuity requires separate evidence.</p>
+          </details>
+        </div>
       </div>
-      <p class="qdna-note">Self-signed certificates verify signatures on the manifest. They do not prove current key possession or independently certify identity.</p>
-      <div class="qdna-actions">
-        <button type="button" data-qdna-check>Verify Q-DNA</button>
-        <button type="button" data-qdna-export disabled>Export Q-DNA Certificate</button>
-        <a href="/verify">Open verifier</a>
-      </div>
-      <p class="qdna-note" data-qdna-feedback role="status"></p>
-    </dialog>
+    </main>
     </div>
     <main class="neural-legacy" data-memorial aria-labelledby="legacy-title" hidden>
       <header class="legacy-header">

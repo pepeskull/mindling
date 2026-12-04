@@ -27,11 +27,11 @@ export async function prepareLocalQdna(identity, mind, activation) {
 const samePublicKey = (left, right) => left && right &&
   JSON.stringify(classicalPublicKey(left)) === JSON.stringify(classicalPublicKey(right));
 
-async function localStatus({ marker, record, identity }, mindlingId) {
+async function localStatus({ marker, record, identity }, mindlingId, onProgress) {
   const damaged = { state: 'unavailable', message: 'Previously established Q-DNA is missing or damaged.' };
   if (record?.version !== 1 || record.id !== mindlingId || marker?.fingerprint !== record.fingerprint) return damaged;
   let result;
-  try { result = await verifyQdnaCertificate(record.certificate); }
+  try { result = await verifyQdnaCertificate(record.certificate, onProgress); }
   catch { return damaged; }
   if (!result.valid) return { state: 'error', message: 'The saved certificate failed verification.', result };
   const { manifest } = result;
@@ -47,10 +47,10 @@ async function localStatus({ marker, record, identity }, mindlingId) {
   return { state: 'verified', result, certificate: record.certificate };
 }
 
-export async function ensureLocalQdna(db, mind, isCurrent) {
+export async function ensureLocalQdna(db, mind, isCurrent, onProgress) {
   if (!globalThis.crypto?.subtle) return { state: 'unavailable', message: 'Q-DNA requires Web Crypto in a secure browser context.' };
   const snapshot = await db.readQdna(mind.id);
-  if (snapshot.marker || snapshot.record) return localStatus(snapshot, mind.id);
+  if (snapshot.marker || snapshot.record) return localStatus(snapshot, mind.id, onProgress);
   const { identity } = snapshot;
   if (!identity?.privateKey || identity.mindlingId !== mind.id) {
     return { state: 'unavailable', message: 'The saved classical signing key is unavailable.' };
@@ -62,5 +62,5 @@ export async function ensureLocalQdna(db, mind, isCurrent) {
   const saved = await db.commitQdnaMigration(record, (current, classical) => isCurrent() &&
     classical?.mindlingId === mind.id && samePublicKey(classical.publicKey, identity.publicKey) &&
     classical.privateKey?.d === identity.privateKey.d && JSON.stringify(originSnapshot(current)) === origin);
-  return localStatus(saved, mind.id);
+  return localStatus(saved, mind.id, onProgress);
 }
