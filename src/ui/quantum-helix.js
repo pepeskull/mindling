@@ -15,6 +15,8 @@ export class QuantumHelix {
     this.time = 0;
     this.state = 'idle';
     this.results = {};
+    this.trustedMatch = false;
+    this.trustedSince = null;
     this.light = [.54, .58, .34];
     this.pulses = [];
     this.observer = new ResizeObserver(() => this.resize());
@@ -40,6 +42,7 @@ export class QuantumHelix {
       this.context = null;
       this.canvas.width = this.canvas.height = 0;
       this.pulses = [];
+      this.trustedSince = null;
     }
   }
 
@@ -56,7 +59,7 @@ export class QuantumHelix {
       this.context ??= this.canvas.getContext('2d');
       this.context?.setTransform(dpr, 0, 0, dpr, 0, 0);
       const style = getComputedStyle(this.canvas);
-      this.colors = ['--text-primary', '--accent', '--text-secondary'].map(token => style.getPropertyValue(token).trim());
+      this.colors = ['--text-primary', '--accent', '--text-secondary', '--life-health'].map(token => style.getPropertyValue(token).trim());
     }
     this.syncMotion();
   }
@@ -64,8 +67,18 @@ export class QuantumHelix {
   setState(state, results = {}) {
     this.state = state;
     this.results = { ...results };
+    if (state !== 'verified') this.setTrustedMatch(false);
     if (state === 'loading' || state === 'idle') this.pulses = [];
     if (state !== 'loading') this.canvas.dataset.phase = state;
+    this.paintStill();
+  }
+
+  setTrustedMatch(matched) {
+    const trusted = matched && this.state === 'verified';
+    if (trusted === this.trustedMatch) return;
+    this.trustedMatch = trusted;
+    this.trustedSince = trusted && this.visible && !document.hidden && !this.motion.matches ? this.time : null;
+    this.canvas.toggleAttribute('data-trusted-match', trusted);
     this.paintStill();
   }
 
@@ -139,7 +152,10 @@ export class QuantumHelix {
     this.drawStrands(geometry, false);
     this.drawRungs(geometry);
     this.drawStrands(geometry, true);
-    if (!still) this.drawPulses(time);
+    if (!still) {
+      this.drawPulses(time);
+      this.drawTrustedSweep(geometry, time);
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -191,7 +207,7 @@ export class QuantumHelix {
     const { context: ctx, colors } = this;
     const [left, right] = geometry;
     const spacing = this.compact ? 6 : 4;
-    ctx.strokeStyle = colors[1];
+    ctx.strokeStyle = this.trustedMatch ? colors[3] : colors[1];
     ctx.lineWidth = .8;
     for (let i = spacing; i < left.length - spacing; i += spacing) {
       const a = left[i], b = right[i], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
@@ -201,7 +217,7 @@ export class QuantumHelix {
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(x + (b.z - a.z) * 3, y + 5, b.x, b.y);
       ctx.stroke();
-      if (i % (spacing * 2) === 0) this.dot(x, y + 2, .9, colors[1], this.light[2] * .6);
+      if (i % (spacing * 2) === 0) this.dot(x, y + 2, .9, ctx.strokeStyle, this.light[2] * .6);
     }
   }
 
@@ -228,6 +244,29 @@ export class QuantumHelix {
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + 5, b.x, b.y);
       ctx.stroke();
+    }
+  }
+
+  drawTrustedSweep(geometry, time) {
+    if (this.trustedSince === null) return;
+    const head = (time - this.trustedSince) / 1.5;
+    if (head >= 1.22) {
+      this.trustedSince = null;
+      return;
+    }
+    const { context: ctx, colors } = this;
+    ctx.strokeStyle = colors[3];
+    ctx.lineWidth = 2.8;
+    for (const strand of geometry) {
+      const last = strand.length - 1;
+      for (let i = Math.max(1, Math.ceil((head - .22) * last)); i <= Math.min(last, Math.floor(head * last)); i++) {
+        const from = strand[i - 1], to = strand[i];
+        ctx.globalAlpha = .92 * (1 - (head - i / last) / .22);
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+      }
     }
   }
 

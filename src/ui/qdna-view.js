@@ -1,6 +1,5 @@
 import { QuantumHelix } from './quantum-helix.js';
-
-export function signatureLabel(result) { return result == null ? '—' : result ? 'Valid' : 'Invalid'; }
+import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.js';
 
 export class QdnaView {
   constructor(root, onCheck, signal) {
@@ -9,7 +8,30 @@ export class QdnaView {
     this.helix = new QuantumHelix(this.find('[data-qdna-helix]'), signal);
     this.fingerprint = this.find('#qdna-fingerprint');
     this.feedback = this.find('[data-qdna-feedback]');
-    this.find('[data-qdna-check]').addEventListener('click', onCheck, { signal });
+    this.importer = bindCertificateVerifier(this.find('[data-certificate-verifier]'), {
+      beginVerification: () => {
+        this.showingCertificate = true;
+        this.helix.setState('loading');
+      },
+      setState: (state, result) => {
+        if (this.showingCertificate) this.helix.setState(state, result);
+      },
+      verificationStep: step => {
+        if (this.showingCertificate) this.helix.verificationStep(step);
+      },
+      setTrustedMatch: (matched, result) => {
+        if (matched && !this.showingCertificate) {
+          this.showingCertificate = true;
+          this.helix.setState('verified', result);
+        }
+        if (this.showingCertificate) this.helix.setTrustedMatch(matched);
+      }
+    }, signal);
+    this.find('[data-qdna-check]').addEventListener('click', () => {
+      this.showingCertificate = false;
+      this.helix.setTrustedMatch(false);
+      onCheck();
+    }, { signal });
     this.find('[data-qdna-copy]').addEventListener('click', async () => {
       const fingerprint = this.fingerprint.textContent;
       try {
@@ -39,10 +61,15 @@ export class QdnaView {
       if (step.phase === 'classical') this.find('[data-qdna-classical]').textContent = signatureLabel(step.valid);
       if (step.phase === 'postQuantum') this.find('[data-qdna-pq]').textContent = signatureLabel(step.valid);
     }
-    this.helix.verificationStep(step);
+    if (!this.showingCertificate) this.helix.verificationStep(step);
   }
 
   update({ state, message, result, certificate }, mindlingId) {
+    if (this.mindlingId !== mindlingId) {
+      this.mindlingId = mindlingId;
+      this.showingCertificate = false;
+      this.importer.reset();
+    }
     const active = state === 'verified' && result?.valid;
     this.find('[data-qdna-mindling]').textContent = mindlingId;
     this.certificate = active ? certificate : null;
@@ -60,7 +87,7 @@ export class QdnaView {
     activation.textContent = result?.valid ?
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
-    this.helix.setState(active ? 'verified' : state, result);
+    if (!this.showingCertificate) this.helix.setState(active ? 'verified' : state, result);
   }
 
   download() {

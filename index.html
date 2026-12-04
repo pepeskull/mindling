@@ -176,11 +176,34 @@
             <button type="button" data-qdna-export disabled>Export Certificate</button>
           </div>
           <p class="qdna-note qdna-feedback" data-qdna-feedback role="status"></p>
-          <a class="qdna-secondary" href="/verify">Open Certificate Verifier <span aria-hidden="true">↗</span></a>
           <details class="qdna-trust">
             <summary>What verification proves</summary>
             <p class="qdna-note">This self-signed certificate confirms the signed identity data. Checking current key possession or identity continuity requires separate evidence.</p>
           </details>
+          <section class="qdna-certificate" data-certificate-verifier aria-labelledby="qdna-certificate-title">
+            <h2 id="qdna-certificate-title">Verify a certificate</h2>
+            <div class="qdna-drop" data-drop>
+              <input class="sr-only" id="qdna-import-file" data-certificate-file type="file" accept=".json,application/json" aria-describedby="qdna-import-drop-label">
+              <label class="qdna-choose" for="qdna-import-file">Choose certificate</label>
+              <span id="qdna-import-drop-label">Or drop it here. Verification stays in this browser.</span>
+            </div>
+            <p class="qdna-status" data-verify-status role="status" hidden></p>
+            <dl class="qdna-signatures" data-cert-signatures hidden>
+              <div><dt>ECDSA P-256</dt><dd data-classical>—</dd></div>
+              <div><dt>ML-DSA-65</dt><dd data-post-quantum>—</dd></div>
+            </dl>
+            <dl class="qdna-verify-details" data-certificate-details hidden>
+              <dt>Mindling ID</dt><dd data-mindling-id></dd>
+              <dt>Certificate version</dt><dd data-version></dd>
+              <dt data-fingerprint-block>SHA-384 fingerprint</dt>
+              <dd class="qdna-fingerprint" data-fingerprint-block><code data-fingerprint></code></dd>
+            </dl>
+            <div class="qdna-trust">
+              <label class="qdna-fingerprint-label" for="qdna-import-trusted">Trusted fingerprint (optional)</label>
+              <input type="text" id="qdna-import-trusted" data-trusted-fingerprint autocomplete="off" spellcheck="false" maxlength="100">
+              <p class="qdna-note" data-comparison role="status"></p>
+            </div>
+          </section>
         </div>
       </div>
     </main>
