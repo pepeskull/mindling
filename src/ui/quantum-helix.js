@@ -11,7 +11,7 @@ export class QuantumHelix {
   const [T,{default:DnaHelix},{default:PostEffect}]=await Promise.all([import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js'),import('./ykob-dna/DnaHelix.js'),import('./ykob-dna/PostEffect.js')]);
   if(this.signal.aborted)return;
   this.renderer=new T.WebGLRenderer({canvas:this.canvas,alpha:true,antialias:true});
-  this.renderer.setClearColor(0x000000,1);
+  this.renderer.setClearColor(0x000000,0);
   this.scene=new T.Scene();this.camera=new T.PerspectiveCamera();this.camera.aspect=1.5;this.camera.far=1000;
   this.camera.position.set(-110,-75,45);this.camera.lookAt(0,0,0);
   this.spherical=new T.Spherical().setFromVector3(this.camera.position);
