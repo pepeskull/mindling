@@ -376,3 +376,19 @@
 .qdna-page.qdna-focus .qdna-visual { max-height:none; min-height:50vh; }
 @media(max-width:800px){ .qdna-page .qdna-layout { grid-template-columns:minmax(0,1fr); } }
 @media(prefers-reduced-motion:reduce){ .qdna-page .qdna-details section { animation:none!important; } }
+
+/* V3.1 fluid experience */
+.qdna-page .qdna-details,.qdna-page .qdna-details * { min-width:0; }
+.qdna-page .qdna-details :is(input,textarea,select,pre,code) { max-width:100%; box-sizing:border-box; }
+.qdna-page .qdna-details :is(pre,code) { overflow-wrap:anywhere; white-space:pre-wrap; }
+.qdna-page .qdna-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; gap:8px; }
+.qdna-page .qdna-actions button { width:100%; }
+.qdna-wizard-options { display:grid; gap:8px; margin:12px 0; }
+.qdna-wizard-options button { width:100%; text-align:left; padding:14px; transition:transform .22s cubic-bezier(.2,.8,.2,1.15),background .2s; }
+.qdna-wizard-options button:hover { transform:translateY(-2px); }
+.qdna-page [data-wizard-step]:not([hidden]),.qdna-page [data-exchange-work]>div:not([hidden]) { animation:qdna-fluid .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes qdna-fluid { from {opacity:0;transform:translateY(8px) scale(.98)} to {opacity:1;transform:none} }
+.qdna-page [data-wizard-step] textarea { min-height:130px; field-sizing:content; max-height:360px; }
+.qdna-page [data-exchange-work] { display:grid; gap:12px; }
+.qdna-page [hidden] { display:none!important; }
+@media(prefers-reduced-motion:reduce){.qdna-page [data-wizard-step],.qdna-page [data-exchange-work]>div {animation:none!important;}.qdna-wizard-options button{transition:none;}}

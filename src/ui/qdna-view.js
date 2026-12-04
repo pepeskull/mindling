@@ -22,7 +22,7 @@ export class QdnaView {
     this.importedVisual = { state: 'idle' };
     this.importedButton = this.find('[data-qdna-mode="certificate"]');
     this.v2Panels = new Map([
-      ['proof', this.find('#qdna-proof')], ['sign', this.find('#qdna-sign')], ['timeline', this.find('#qdna-timeline')]
+      ['proof', this.find('#qdna-proof')], ['sign', this.find('#qdna-sign')], ['timeline', this.find('#qdna-timeline')], ['exchange', this.find('#qdna-exchange-panel')]
     ]);
     this.living = bindLivingIdentity(root, db, () => {
       const id = activeMindling();
@@ -50,6 +50,13 @@ export class QdnaView {
         if (this.mode === 'certificate') this.helix.setTrustedMatch(matched);
       }
     }, signal, { compact: true });
+    const exchange = this.find('#qdna-exchange-panel');
+    const certificate = this.find('.qdna-toolbar');
+    const importDetails = certificate.querySelector('details');
+    exchange.querySelector('[data-exchange-work]').prepend(certificate);
+    certificate.hidden = false;
+    importDetails.open = true;
+    importDetails.querySelector('summary').textContent = 'Import identity certificate';
     for (const button of root.querySelectorAll('[data-qdna-mode]')) {
       button.addEventListener('click', () => this.setMode(button.dataset.qdnaMode), { signal });
     }
@@ -94,9 +101,10 @@ export class QdnaView {
   }
 
   setMode(mode) {
+    this.helix.setState('idle');
     this.mode = mode;
     this.root.dataset.coreMode = mode;
-    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity'})[mode];
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange'})[mode];
     this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;

@@ -3,7 +3,7 @@ import { MAX_DOCUMENT_BYTES, parseArtifact, verifyContent } from '../identity/qd
 import { LivingIdentitySigner } from '../identity/qdna-signing.js';
 import { verifyTimeline } from '../identity/qdna-timeline.js';
 import { utf8 } from '../identity/qdna-crypto.js';
-import { artifactInput, bindArtifactInput, bindExchange, bindProofVerifier, exchangeMarkup, readLocalFile } from './qdna-artifact-tools.js';
+import { artifactInput, bindArtifactInput, bindExchange, bindProofVerifier, bindSignatureVerifier, exchangeMarkup, readLocalFile } from './qdna-artifact-tools.js';
 
 const reviewMarkup = label => `
   <div class="qdna-review" data-signing-review hidden>
@@ -75,18 +75,20 @@ function bindApproval(root, signer, visual, label, signal, onSigned) {
   return { invalidate, prepare, status };
 }
 
-function bindProofSigning(root, signer, visual, signal, activeIdentity) {
+function bindProofSigning(root, signer, visual, signal, activeIdentity, exchangeRoot, externalVisual = visual) {
   root.innerHTML = `
     <div class="qdna-result-card"><svg class="qdna-life-symbol" viewBox="0 0 160 160" aria-hidden="true" data-life-symbol><circle cx="80" cy="80" r="73" fill="none" stroke="currentColor" opacity=".22"/><circle cx="80" cy="80" r="59" fill="none" stroke="currentColor" opacity=".35" stroke-dasharray="2 7"/><circle cx="80" cy="80" r="45" fill="currentColor" fill-opacity=".04" stroke="currentColor" stroke-opacity=".3"/><path class="qdna-life-pulse" d="M35 80 H58 L68 60 L80 101 L91 71 L101 80 H125" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="qdna-life-check" d="M58 80 L73 95 L103 65" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
-    <details class="qdna-trust"><summary>External verification</summary><div data-proof-import>${artifactInput('Respond to a verification request')}</div>
+    <div data-external-proof><div data-proof-import>${artifactInput('Respond to a verification request')}</div>
     ${reviewMarkup('response')}
-    <details class="qdna-trust"><summary>Verify another identity</summary><div data-proof-verifier></div></details></details>`;
-  const approval = bindApproval(root, signer, visual, 'response', signal);
-  const clearFile = bindArtifactInput(root.querySelector('[data-proof-import]'), text => {
+    <div data-proof-verifier></div></div>`;
+  const external = root.querySelector('[data-external-proof]');
+  exchangeRoot.append(external);
+  const approval = bindApproval(external, signer, externalVisual, 'response', signal);
+  const clearFile = bindArtifactInput(external.querySelector('[data-proof-import]'), text => {
     void approval.prepare(() => signer.prepareProof(text), review =>
       `Identity: ${review.fingerprint}\nExpires: ${new Date(review.challengeExpiresAt).toLocaleTimeString()}\n${review.challengeDigest}`);
   }, message => { approval.invalidate(); approval.status.textContent = message; }, signal, () => approval.invalidate());
-  const clearVerifier = bindProofVerifier(root.querySelector('[data-proof-verifier]'), visual, signal);
+  const clearVerifier = bindProofVerifier(external.querySelector('[data-proof-verifier]'), externalVisual, signal);
   const local = root.querySelector('[data-local-proof]');
   const status = root.querySelector('[data-local-status]');
   const title = root.querySelector('[data-life-title]');
@@ -128,13 +130,12 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity) {
 function bindContentSigning(root, signer, visual, signal) {
   root.innerHTML = `
     <form class="qdna-form">
-      <h2>Make it yours</h2><p class="qdna-note">Choose content, review the exact material, then approve both signatures.</p><label>Choose what to sign
+      <p data-wizard-progress class="qdna-eyebrow"></p><div data-wizard-step="0"><h2>Make it yours</h2><div class="qdna-wizard-options"><button type="button" data-kind="message">Message</button><button type="button" data-kind="mindling-text">Mindling content</button><button type="button" data-kind="document">Document</button></div><label hidden>Choose what to sign
         <select name="kind"><option value="message">Message</option><option value="mindling-text">Mindling-generated text</option><option value="document">Local document</option></select>
-      </label>
-      <label data-source-text>Message or content<textarea name="text" maxlength="65536"></textarea></label>
+      </label></div><div data-wizard-step="1" hidden><h2>Express yourself</h2><label data-source-text>Message or content<textarea name="text" maxlength="65536"></textarea></label>
       <label data-source-file hidden>Document<input name="document" type="file"></label>
-      <label>Why are you signing?<input name="purpose" maxlength="160" required></label>
-      <button type="submit">Review content</button>
+      <div class="qdna-actions"><button type="button" data-back="0">Back</button><button type="button" data-next="2">Continue</button></div></div><div data-wizard-step="2" hidden><h2>Give it meaning</h2><div class="qdna-wizard-options"><button type="button" data-purpose="Authorship">Authorship</button><button type="button" data-purpose="Authenticity">Authenticity</button><button type="button" data-purpose="Personal statement">Personal statement</button></div><label>Why are you signing?<input name="purpose" maxlength="160" required></label>
+      <div class="qdna-actions"><button type="button" data-back="1">Back</button><button type="submit">Review content</button></div></div>
     </form>
     ${reviewMarkup('signature')}`;
   const form = root.querySelector('form');
@@ -144,16 +145,21 @@ function bindContentSigning(root, signer, visual, signal) {
   result.innerHTML = '<h2>Successfully signed</h2><p>Classical signature · Valid<br>Quantum signature · Valid</p><button type="button" data-local-verify>Verify signed content</button><p class="qdna-note" data-local-result role="status"></p><p class="qdna-note">Saved to Quantum Timeline</p>';
   const exchange = root.querySelector('[data-exchange]');
   exchange.before(result);
-  const sharing = document.createElement('details');
-  sharing.className = 'qdna-trust';
-  sharing.innerHTML = '<summary>Share externally</summary>';
-  exchange.before(sharing);
-  sharing.append(exchange);
+  result.append(exchange);
+  const restart=document.createElement('button');restart.type='button';restart.textContent='Sign something new';result.append(restart);
   let material, signed, revision = 0;
   const approval = bindApproval(root, signer, visual, 'signature', signal, artifact => {
-    signed = artifact; result.hidden = false; result.querySelector('[data-local-result]').textContent = '';
+    signed = artifact; form.hidden=true; result.hidden = false; result.querySelector('[data-local-result]').textContent = '';
   });
+  const showStep = n => {form.hidden=false;for(const panel of form.querySelectorAll('[data-wizard-step]'))panel.hidden=Number(panel.dataset.wizardStep)!==n;form.querySelector('[data-wizard-progress]').textContent=['01 / SOURCE','02 / COMPOSE','03 / PURPOSE','04 / REVIEW'][n];};
   const invalidate = clear => { revision++; material = signed = null; result.hidden = true; approval.invalidate(true); };
+  for(const b of form.querySelectorAll('[data-kind]'))b.addEventListener('click',()=>{invalidate();form.elements.kind.value=b.dataset.kind;syncFields();showStep(1);},{signal});
+  for(const b of form.querySelectorAll('[data-back]'))b.addEventListener('click',()=>{invalidate();showStep(Number(b.dataset.back));},{signal});
+  form.querySelector('[data-next]').addEventListener('click',()=>{if(form.elements.kind.value==='document'?!form.elements.document.files.length:!form.elements.text.value.trim()) {approval.status.textContent='Choose content first.';return;}showStep(2);},{signal});
+  for(const b of form.querySelectorAll('[data-purpose]'))b.addEventListener('click',()=>{invalidate();form.elements.purpose.value=b.dataset.purpose;},{signal});
+  restart.addEventListener('click',()=>{invalidate();form.reset();syncFields();showStep(0);},{signal});
+  const reviewBack=document.createElement('button');reviewBack.type='button';reviewBack.textContent='Edit content';root.querySelector('[data-signing-review]').append(reviewBack);reviewBack.addEventListener('click',()=>{invalidate();showStep(1);},{signal});
+  showStep(0);
   result.querySelector('button').addEventListener('click', async () => {
     if (!signed || !material) return;
     const current = ++revision, artifact = signed, bytes = material;
@@ -181,14 +187,15 @@ function bindContentSigning(root, signer, visual, signal) {
     const matches = () => kind.value === contentType && purpose.value.trim() === reason &&
       (contentType === 'document' ? selected === document.files[0] : text.value === exact);
     invalidate();
+    showStep(3);
     void approval.prepare(async isCurrent => {
       const bytes = contentType === 'document' ? await readLocalFile(selected, MAX_DOCUMENT_BYTES) : utf8(exact);
       if (!isCurrent() || !matches()) throw Error('The material changed. Review it again.');
       material = bytes;
       return signer.prepareContent(bytes, contentType, reason);
-    }, review => contentType === 'document' ? `${selected.name} · ${review.byteLength.toLocaleString()} bytes\nSHA-384 ${review.contentDigest}` : exact, matches);
+    }, review => contentType === 'document' ? `${selected.name} · ${review.byteLength.toLocaleString()} bytes\nSHA-384 ${review.contentDigest}` : exact, matches).then(()=>{if(root.querySelector('[data-signing-review]').hidden&&!signed)showStep(2);});
   }, { signal });
-  return { ...approval, invalidate, reset() { invalidate(); form.reset(); syncFields(); } };
+  return { ...approval, invalidate, reset() { invalidate(); form.reset(); syncFields(); showStep(0); } };
 }
 
 const EVENT_NAMES = {
@@ -267,7 +274,17 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (mode === activeMode) sync();
     }
   });
-  const proof = bindProofSigning(root.querySelector('[data-v2-panel="proof"]'), signer, visual('proof'), signal, activeIdentity);
+  const exchangeRoot = root.querySelector('[data-exchange-work]');
+  const proof = bindProofSigning(root.querySelector('[data-v2-panel="proof"]'), signer, visual('proof'), signal, activeIdentity, exchangeRoot, visual('exchange'));
+  const external = exchangeRoot.querySelector('[data-external-proof]');
+  const verifier = external.querySelector('[data-proof-verifier]');
+  exchangeRoot.append(verifier);
+  const signature = document.createElement('div'); exchangeRoot.append(signature);
+  const clearSignature = bindSignatureVerifier(signature, visual('exchange'), signal);
+  const options = root.querySelector('[data-exchange-options]');
+  const choices = [['Respond to a request',external],['Verify another identity',verifier],['Verify signed content',signature]];
+  for(const [label,panel] of choices){const button=document.createElement('button');button.type='button';button.textContent=label;options.append(button);panel.hidden=true;button.addEventListener('click',()=>{for(const [,p] of choices)p.hidden=p!==panel||!panel.hidden;},{signal});}
+
   const sign = bindContentSigning(root.querySelector('[data-v2-panel="sign"]'), signer, visual('sign'), signal);
   const timeline = bindTimeline(root.querySelector('[data-v2-panel="timeline"]'), db, () => activeIdentity()?.fingerprint, signal);
   signal.addEventListener('abort', () => signer.invalidate(), { once: true });
@@ -276,8 +293,8 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (mode !== activeMode) {
         const previous = activeMode;
         activeMode = mode;
-        if (previous === 'proof') proof.invalidate(false);
-        if (previous === 'sign') sign.invalidate(false);
+        if (previous === 'proof' || previous === 'exchange') proof.invalidate(false);
+        if (previous === 'sign') sign.reset();
       }
       sync();
       if (mode === 'timeline') void timeline();
@@ -288,7 +305,7 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (previous === 'proof') proof.invalidate(false);
       if (previous === 'sign') sign.invalidate(false);
     },
-    reset() { this.hide(); proof.reset(); sign.reset(); for(const key of Object.keys(states)) delete states[key]; },
+    reset() { this.hide(); proof.reset(); sign.reset(); clearSignature(); for(const key of Object.keys(states)) delete states[key]; },
     updateControls() {
       const allowed = signer.available;
       for (const control of root.querySelectorAll('[data-proof-import] :is(input,textarea,button), [data-v2-panel="sign"] form :is(input,select,textarea,button)')) {
