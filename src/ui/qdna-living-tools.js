@@ -65,7 +65,7 @@ function bindApproval(root, signer, visual, label, signal, onSigned) {
       if (!active()) return;
       publish(artifact);
       onSigned?.(artifact);
-      status.textContent = 'Both signatures saved. Ready to export.';
+      status.textContent = 'Both signatures saved.';
       status.dataset.state = 'verified';
       visual.setState('verified', { classical: true, postQuantum: true });
     } catch (error) {
@@ -77,7 +77,7 @@ function bindApproval(root, signer, visual, label, signal, onSigned) {
 
 function bindProofSigning(root, signer, visual, signal, activeIdentity) {
   root.innerHTML = `
-    <div class="qdna-result-card"><div class="qdna-life-symbol" aria-hidden="true">⌁</div><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
+    <div class="qdna-result-card"><svg class="qdna-life-symbol" viewBox="0 0 160 160" aria-hidden="true" data-life-symbol><circle cx="80" cy="80" r="73" fill="none" stroke="currentColor" opacity=".22"/><circle cx="80" cy="80" r="59" fill="none" stroke="currentColor" opacity=".35" stroke-dasharray="2 7"/><circle cx="80" cy="80" r="45" fill="currentColor" fill-opacity=".04" stroke="currentColor" stroke-opacity=".3"/><path class="qdna-life-pulse" d="M35 80 H58 L68 60 L80 101 L91 71 L101 80 H125" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="qdna-life-check" d="M58 80 L73 95 L103 65" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
     <details class="qdna-trust"><summary>External verification</summary><div data-proof-import>${artifactInput('Respond to a verification request')}</div>
     ${reviewMarkup('response')}
     <details class="qdna-trust"><summary>Verify another identity</summary><div data-proof-verifier></div></details></details>`;
@@ -90,6 +90,7 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity) {
   const local = root.querySelector('[data-local-proof]');
   const status = root.querySelector('[data-local-status]');
   const title = root.querySelector('[data-life-title]');
+  const symbol = root.querySelector('[data-life-symbol]');
   let generation = 0;
   local.addEventListener('click', async event => {
     if (!event.isTrusted || !signer.available || local.disabled) return;
@@ -97,6 +98,7 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity) {
     const current = ++generation;
     const active = () => current === generation && !signal.aborted;
     local.disabled = true;
+    symbol.dataset.state = 'loading';
     title.textContent = 'Checking identity';
     status.textContent = 'Creating a fresh challenge…';
     visual.setState('loading');
@@ -110,15 +112,16 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity) {
       if (!active()) return;
       const result = await verifier.verify(artifact, step => { if (active()) visual.verificationStep(step); });
       if (!active()) return;
+      symbol.dataset.state = 'verified';
       title.textContent = 'Identity confirmed';
       status.textContent = 'Both keys verified against a fresh challenge. Saved to Quantum Timeline. Local check only.';
       local.textContent = 'Check again';
       visual.setState('verified', result);
     } catch (error) {
-      if (active()) { title.textContent = 'Identity check incomplete'; status.textContent = error.message; visual.setState('error'); }
+      if (active()) { symbol.dataset.state = 'error'; title.textContent = 'Identity check incomplete'; status.textContent = error.message; visual.setState('error'); }
     } finally { verifier.clear(); if (active()) local.disabled = !signer.available; }
   }, { signal });
-  const invalidate = clear => { generation++; local.disabled = !signer.available; approval.invalidate(clear); if (clear !== false) { title.textContent = 'Prove your identity'; status.textContent = ''; local.textContent = 'Check my identity'; } };
+  const invalidate = clear => { generation++; local.disabled = !signer.available; approval.invalidate(clear); if (clear !== false || title.textContent === 'Checking identity') { symbol.dataset.state = 'idle'; title.textContent = 'Prove your identity'; status.textContent = ''; local.textContent = 'Check my identity'; } };
   return { ...approval, invalidate, reset() { invalidate(); clearFile(); clearVerifier(); } };
 }
 
@@ -139,7 +142,13 @@ function bindContentSigning(root, signer, visual, signal) {
   result.className = 'qdna-result-card';
   result.hidden = true;
   result.innerHTML = '<h2>Successfully signed</h2><p>Classical signature · Valid<br>Quantum signature · Valid</p><button type="button" data-local-verify>Verify signed content</button><p class="qdna-note" data-local-result role="status"></p><p class="qdna-note">Saved to Quantum Timeline</p>';
-  root.querySelector('[data-exchange]').before(result);
+  const exchange = root.querySelector('[data-exchange]');
+  exchange.before(result);
+  const sharing = document.createElement('details');
+  sharing.className = 'qdna-trust';
+  sharing.innerHTML = '<summary>Share externally</summary>';
+  exchange.before(sharing);
+  sharing.append(exchange);
   let material, signed, revision = 0;
   const approval = bindApproval(root, signer, visual, 'signature', signal, artifact => {
     signed = artifact; result.hidden = false; result.querySelector('[data-local-result]').textContent = '';
@@ -215,7 +224,7 @@ function bindTimeline(root, db, current, signal) {
       }
       const timeline = select.value && await verifyTimeline(await db.readQdnaTimeline(select.value));
       if (!valid()) return;
-      status.textContent = timeline ? 'Signed history verified' : 'No local history yet.';
+      status.textContent = timeline ? 'Signed history verified · Latest 5 events' : 'No local history yet.';
       if (!timeline) return;
       const { anchor, signed, observations } = timeline;
       const entries = [
@@ -224,7 +233,7 @@ function bindTimeline(root, db, current, signal) {
           title: EVENT_NAMES[event.kind], at: event.at, label: event.signatures ? 'Hybrid signed' : 'Local observation'
         }))
       ];
-      for (const entry of entries) {
+      for (const entry of entries.sort((a, b) => b.at - a.at).slice(0, 5)) {
         const item = document.createElement('li');
         const title = document.createElement('strong');
         const meta = document.createElement('small');

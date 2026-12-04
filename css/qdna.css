@@ -306,3 +306,17 @@
 .qdna-verify .qdna-heading h1 { font-size:25px; }
 .qdna-verify .qdna-visual { height:clamp(240px,50vh,520px); }
 .qdna-verify input[type=file]::file-selector-button { background:var(--accent-muted); color:var(--accent); border:1px solid var(--border-hover); border-radius:5px; padding:7px 10px; cursor:pointer; }
+
+/* Keep identity navigation within the fixed footer, not above workspace content. */
+.site-footer .mindling-id { position:static; inset:auto; display:flex; align-items:center; flex-shrink:0; margin:0; padding:0; z-index:auto; }
+.site-footer .mindling-id:has(.qdna-gateway:not([hidden])) { z-index:auto; }
+.site-footer .footer-tagline { left:30%; right:30%; }
+.qdna-life-symbol { display:block; width:145px; height:145px; margin:8px auto 20px; border:0; outline:0; color:var(--accent); }
+.qdna-life-symbol .qdna-life-check { display:none; }
+.qdna-life-symbol[data-state=verified] .qdna-life-check { display:block; }
+.qdna-life-symbol[data-state=verified] .qdna-life-pulse { display:none; }
+.qdna-life-symbol[data-state=loading] { animation:qdna-life-breathe 1.4s ease-in-out infinite alternate; }
+@keyframes qdna-life-breathe { from { opacity:.55; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .qdna-life-symbol { animation:none!important; } }
+.qdna-page .qdna-toolbar .qdna-external { margin:0; }
+@media(max-width:800px) { .gameplay-mode .site-footer .mindling-id:has(.qdna-gateway:not([hidden])) { position:static; inset:auto; display:flex; z-index:auto; } .site-footer .mindling-id { order:-1; } }
