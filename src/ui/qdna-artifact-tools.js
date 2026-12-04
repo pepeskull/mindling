@@ -3,11 +3,7 @@ import { utf8 } from '../identity/qdna-crypto.js';
 import { ProofOfLifeVerifier } from '../identity/qdna-proof-of-life.js';
 
 const artifactInput = label => `
-  <label>${label}<input type="file" data-artifact-file accept=".json,application/json"></label>
-  <details class="qdna-trust"><summary>Advanced · Paste JSON</summary>
-    <textarea data-artifact-paste maxlength="${MAX_ARTIFACT_BYTES}" aria-label="Artifact JSON"></textarea>
-    <button type="button" data-artifact-use>Use pasted JSON</button>
-  </details>`;
+  <label>${label}<input type="file" data-artifact-file accept=".json,application/json"></label>`;
 
 export async function readLocalFile(file, maximum) {
   if (!file || file.size < 1 || file.size > maximum) throw Error(`Choose a file up to ${maximum / 1024} KiB.`);
@@ -16,9 +12,7 @@ export async function readLocalFile(file, maximum) {
 
 export function bindArtifactInput(root, accept, report, signal, onEdit) {
   const file = root.querySelector('[data-artifact-file]');
-  const paste = root.querySelector('[data-artifact-paste]');
   let version = 0;
-  paste.addEventListener('input', () => { version++; onEdit?.(); }, { signal });
   file.addEventListener('change', async () => {
     const chosen = file.files[0];
     file.value = '';
@@ -30,17 +24,12 @@ export function bindArtifactInput(root, accept, report, signal, onEdit) {
       if (current === version && !signal.aborted) accept(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
     } catch (error) { if (current === version && !signal.aborted) report(error.message); }
   }, { signal });
-  root.querySelector('[data-artifact-use]').addEventListener('click', () => {
-    version++;
-    accept(paste.value);
-  }, { signal });
-  return () => { version++; paste.value = ''; file.value = ''; };
+  return () => { version++; file.value = ''; };
 }
 
 export function exchangeMarkup(label) {
   return `<div class="qdna-exchange" data-exchange hidden>
     <button type="button" data-exchange-download>Export ${label}</button>
-    <details class="qdna-trust"><summary>Advanced</summary><button type="button" data-exchange-copy>Copy JSON</button></details>
     <textarea data-exchange-value class="sr-only" tabindex="-1" readonly aria-label="Export JSON"></textarea>
   </div>`;
 }
@@ -56,20 +45,6 @@ export function bindExchange(root, label, status, signal) {
     link.download = `mindling-${label}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, { signal });
-  wrapper.querySelector('[data-exchange-copy]').addEventListener('click', async () => {
-    const text = output.value;
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      if (output.value === text && !signal.aborted) status.textContent = 'JSON copied.';
-    } catch {
-      if (output.value !== text || signal.aborted) return;
-      output.classList.remove('sr-only');
-      output.focus();
-      output.select();
-      status.textContent = 'JSON selected for copying.';
-    }
   }, { signal });
   return value => {
     output.value = value;
