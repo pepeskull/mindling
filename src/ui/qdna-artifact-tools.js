@@ -3,7 +3,7 @@ import { utf8 } from '../identity/qdna-crypto.js';
 import { ProofOfLifeVerifier } from '../identity/qdna-proof-of-life.js';
 
 const artifactInput = label => `
-  <label>${label}<input type="file" data-artifact-file accept=".json,application/json"></label>`;
+  <label class="qdna-file-field"><span>${label}</span><input type="file" data-artifact-file accept=".json,application/json"><small>Choose a JSON file from your device.</small></label>`;
 
 export async function readLocalFile(file, maximum) {
   if (!file || file.size < 1 || file.size > maximum) throw Error(`Choose a file up to ${maximum / 1024} KiB.`);
