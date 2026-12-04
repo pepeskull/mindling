@@ -4,7 +4,7 @@ import { ProofOfLifeVerifier } from '../identity/qdna-proof-of-life.js';
 
 const artifactInput = label => `
   <label>${label}<input type="file" data-artifact-file accept=".json,application/json"></label>
-  <details class="qdna-trust"><summary>Paste JSON</summary>
+  <details class="qdna-trust"><summary>Advanced · Paste JSON</summary>
     <textarea data-artifact-paste maxlength="${MAX_ARTIFACT_BYTES}" aria-label="Artifact JSON"></textarea>
     <button type="button" data-artifact-use>Use pasted JSON</button>
   </details>`;
@@ -39,8 +39,8 @@ export function bindArtifactInput(root, accept, report, signal, onEdit) {
 
 export function exchangeMarkup(label) {
   return `<div class="qdna-exchange" data-exchange hidden>
-    <button type="button" data-exchange-download>Download ${label}</button>
-    <button type="button" data-exchange-copy>Copy JSON</button>
+    <button type="button" data-exchange-download>Export ${label}</button>
+    <details class="qdna-trust"><summary>Advanced</summary><button type="button" data-exchange-copy>Copy JSON</button></details>
     <textarea data-exchange-value class="sr-only" tabindex="-1" readonly aria-label="Export JSON"></textarea>
   </div>`;
 }
@@ -143,7 +143,7 @@ export function bindSignatureVerifier(root, visual, signal) {
       <p class="qdna-note" data-signature-purpose></p>
       <label data-document-field hidden>Original document<input name="document" type="file"></label>
       <label data-text-field hidden>Exact original text<textarea name="text" maxlength="65536"></textarea></label>
-      <label>Trusted fingerprint (optional)<input name="trusted" spellcheck="false" maxlength="96"></label>
+      <label>Trusted fingerprint (optional)<small>Leave empty unless you already know the full 96-character fingerprint.</small><input name="trusted" spellcheck="false" maxlength="96"></label>
       <button type="submit">Verify signature</button>
     </form>
     <p class="qdna-note" data-state="idle" role="status"></p>`;
