@@ -112,8 +112,8 @@ KILL = '''async () => {
 }'''
 
 
-def setup(browser, base):
-    context = browser.new_context(reduced_motion='reduce')
+def setup(browser, base, reduced_motion='reduce'):
+    context = browser.new_context(reduced_motion=reduced_motion)
     def route_assets(route):
         url = route.request.url
         if url == base + '/fixture':
@@ -161,18 +161,20 @@ def main(browser, base, expect):
     assert page.evaluate(SAVED, fixture['id']) == saved
 
     page.goto(base + '/')
-    page.get_by_role('button', name='Quantum DNA', exact=True).click()
+    page.get_by_role('link', name='Open Quantum DNA for ' + fixture['id']).click()
     expect(page.locator('[data-qdna-status]')).to_have_attribute('data-state', 'verified')
-    expect(page.locator('#qdna-fingerprint')).to_have_value(first['fingerprint'])
+    expect(page.locator('#qdna-fingerprint')).to_have_text(first['fingerprint'])
+    expect(page.locator('[data-qdna-helix]')).to_have_attribute('data-motion', 'still')
+    assert page.evaluate("!document.querySelector('[data-qdna-panel], [data-qdna-open]')")
     with page.expect_download() as downloading:
-        page.get_by_role('button', name='Export Q-DNA Certificate').click()
+        page.get_by_role('button', name='Export Certificate').click()
     certificate = downloading.value.path().read_bytes()
     assert certificate.decode().strip() == saved['certificate']
 
     page.evaluate(KILL)
     page.reload()
     expect(page.locator('[data-memorial]')).to_be_visible()
-    expect(page.locator('[data-qdna-open]')).to_be_hidden()
+    expect(page.locator('[data-qdna-gateway]')).to_be_hidden()
     assert page.evaluate('''async previous => {
       const {MindlingDatabase} = await import('/src/storage/database.js');
       const {createLocalIdentity} = await import('/src/identity/identity.js');
@@ -209,7 +211,7 @@ def main(browser, base, expect):
     assert genesis['fingerprint'] != saved['fingerprint'] and genesis['privateKey']
     assert json.loads(genesis['certificate'])['manifest']['activation'] == 'genesis'
     page.reload()
-    expect(page.locator('[data-qdna-open]')).to_be_visible()
+    expect(page.locator('[data-qdna-gateway]')).to_be_visible()
     assert page.evaluate(SAVED, successor)['certificate'] == genesis['certificate']
 
     page.evaluate('''async id => {
@@ -220,7 +222,7 @@ def main(browser, base, expect):
       await db.put('qdnaIdentity',record);
       db.close();
     }''', successor)
-    page.get_by_role('button', name='Quantum DNA', exact=True).click()
+    page.get_by_role('link', name='Open Quantum DNA for ' + successor).click()
     page.get_by_role('button', name='Verify Q-DNA').click()
     expect(page.locator('[data-qdna-status]')).to_contain_text('Local signing keys are unavailable')
     expect(page.locator('[data-qdna-export]')).to_be_disabled()
@@ -278,16 +280,46 @@ def stopped_migration_and_preview(browser, base, expect):
 
 
 def automatic_migration(browser, base, expect):
-    context, page = setup(browser, base)
+    context, page = setup(browser, base, reduced_motion='no-preference')
     fixture = page.evaluate(V3_FIXTURE)
     page.goto(base + '/')
-    page.get_by_role('button', name='Quantum DNA', exact=True).click()
+    page.get_by_role('link', name='Open Quantum DNA for ' + fixture['id']).click()
+    expect(page).to_have_url(re.compile(r'#quantum-dna$'))
+    expect(page.get_by_role('heading', name='Quantum DNA')).to_be_visible()
+    expect(page.locator('#dashboard')).to_be_hidden()
     expect(page.locator('[data-qdna-status]')).to_have_attribute('data-state', 'verified')
+    helix = page.locator('[data-qdna-helix]')
+    expect(helix).to_have_attribute('data-motion', 'running')
+    page.evaluate('''() => {
+      window.phases = [];
+      const helix = document.querySelector('[data-qdna-helix]');
+      new MutationObserver(changes => window.phases.push(...changes.map(change => change.oldValue)))
+        .observe(helix, { attributes:true, attributeFilter:['data-phase'], attributeOldValue:true });
+    }''')
+    page.get_by_role('button', name='Verify Q-DNA').click()
+    expect(page.locator('[data-qdna-status]')).to_have_attribute('data-state', 'verified')
+    assert page.evaluate('["classical","postQuantum","binding"].every(value => window.phases.includes(value))')
+    page.evaluate('''() => {
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }''')
+    expect(helix).to_have_attribute('data-motion', 'paused')
+    page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'));")
+    expect(helix).to_have_attribute('data-motion', 'running')
+    page.go_back()
+    expect(page.locator('#qdna-view')).to_be_hidden()
+    expect(helix).to_have_attribute('data-motion', 'paused')
+    assert helix.evaluate('canvas => canvas.width === 0 && canvas.height === 0')
+    page.go_forward()
+    expect(helix).to_have_attribute('data-motion', 'running')
+    page.set_viewport_size({'width':390,'height':750})
+    page.get_by_role('button', name='Export Certificate').scroll_into_view_if_needed()
+    assert page.locator('#qdna-view').evaluate('view => view.scrollWidth <= view.clientWidth')
     saved = page.evaluate(SAVED, fixture['id'])
     assert json.loads(saved['certificate'])['manifest']['activation'] == 'migration'
     assert saved['id'] == fixture['id'] and saved['wallet'] == fixture['wallet']
     context.close()
-    print('PASS automatic migration from the ordinary Dashboard startup')
+    print('PASS automatic migration, Q-DNA navigation, real verification stages, responsive view and Canvas lifecycle')
 
 
 def verifier(browser, base, expect, certificate, fingerprint):
@@ -300,13 +332,16 @@ def verifier(browser, base, expect, certificate, fingerprint):
     response = page.goto(base + '/verify/')
     assert response.headers['content-security-policy'] == "frame-ancestors 'none'"
     page.reload()
-    expect(page.get_by_role('heading', name='Verify Quantum DNA')).to_be_visible()
+    expect(page.get_by_role('heading', name='Quantum DNA')).to_be_visible()
+    expect(page.locator('[data-cert-signatures]')).to_be_hidden()
     page.wait_for_load_state('networkidle')
     context.set_offline(True)
     count = len(requests)
     payload = {'name':'qdna.json','mimeType':'application/json','buffer':certificate}
     page.locator('#qdna-file').set_input_files(payload)
-    expect(page.locator('[data-verify-status]')).to_contain_text('Both signatures valid')
+    expect(page.locator('[data-verify-status]')).to_have_text('Valid self-signed certificate')
+    expect(page.locator('[data-qdna-helix]')).to_have_attribute('data-phase', 'verified')
+    page.get_by_text('Compare trusted fingerprint', exact=True).click()
     page.locator('#trusted-fingerprint').fill('a' * 96)
     expect(page.locator('[data-comparison]')).to_contain_text('Does not match')
     page.locator('#trusted-fingerprint').fill(fingerprint.upper())
@@ -317,6 +352,11 @@ def verifier(browser, base, expect, certificate, fingerprint):
       document.querySelector('[data-drop]').dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
     }''', certificate.decode().replace('"activation":"migration"', '"activation":"genesis"'))
     expect(page.locator('[data-verify-status]')).to_contain_text('Invalid certificate')
+    expect(page.locator('[data-qdna-helix]')).to_have_attribute('data-phase', 'error')
+    expect(page.locator('[data-certificate-details]')).to_be_hidden()
+    page.locator('#qdna-file').set_input_files(payload)
+    expect(page.locator('[data-verify-status]')).to_have_text('Valid self-signed certificate')
+    assert page.evaluate('document.body.scrollWidth <= document.body.clientWidth')
     assert len(requests) == count and not errors, errors
     context.close()
     print('PASS independent /verify routing, reload, offline file selection/drop and fingerprint comparison')

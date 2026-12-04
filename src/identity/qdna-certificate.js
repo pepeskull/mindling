@@ -79,15 +79,25 @@ function parseCertificate(text) {
   return { manifest, pqKey, ecSignature, pqSignature };
 }
 
-export async function verifyQdnaCertificate(text) {
+export async function verifyQdnaCertificate(text, onProgress) {
   if (!globalThis.crypto?.subtle) throw Error('Web Crypto is unavailable in this browser context.');
   const { manifest, pqKey, ecSignature, pqSignature } = parseCertificate(text);
   const message = signedBytes(manifest);
+  const report = (phase, valid) => {
+    try { onProgress?.({ phase, valid }); }
+    catch { /* Presentation callbacks cannot change the certificate verdict. */ }
+  };
+  report('classical');
   const key = await crypto.subtle.importKey('jwk', manifest.keys.classical, P256, false, ['verify']).catch(() => null);
   const classical = key !== null && await crypto.subtle.verify(ECDSA_SHA256, key, ecSignature, message);
+  report('classical', classical);
+  report('postQuantum');
   const postQuantum = verifyPostQuantum(pqSignature, message, pqKey);
+  report('postQuantum', postQuantum);
+  report('binding');
   const classicalHash = await classicalFingerprint(manifest.keys.classical);
   const binding = classicalHash === manifest.classicalFingerprint && classicalMindlingId(classicalHash) === manifest.mindlingId &&
     await fingerprintOf(manifest.keys) === manifest.qdnaFingerprint;
+  report('binding', binding);
   return { valid: classical && postQuantum && binding, classical, postQuantum, binding, manifest };
 }

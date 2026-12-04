@@ -149,7 +149,7 @@ export class EvolutionPreview {
     else { this.lastTime = null; this.schedule(); }
   };
   get scenePaused() {
-    return ['development', 'memories', 'network', 'integration', 'onboarding', 'legacy'].includes(this.primaryView);
+    return ['development', 'memories', 'network', 'integration', 'onboarding', 'legacy', 'quantum-dna'].includes(this.primaryView);
   }
   showNeuralLegacy(life, options) {
     if (!this.neuralLegacy.visible) this.dashboard.suspendForLegacy();
