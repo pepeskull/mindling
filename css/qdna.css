@@ -64,7 +64,8 @@
     radial-gradient(ellipse 52% 62% at 48% 49%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 80%),
     radial-gradient(ellipse at center, var(--surface-glass), transparent 65%);
 }
-.qdna-visual canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.qdna-visual canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; cursor: grab; touch-action: none; }
+.qdna-visual canvas:active { cursor: grabbing; }
 .qdna-page .qdna-visual { height: clamp(280px, min(63dvh, 100dvh - 280px), 640px); }
 .qdna-details {
   min-width: 0;

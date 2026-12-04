@@ -46,7 +46,7 @@ export class QdnaView {
     for (const button of root.querySelectorAll('[data-qdna-mode]')) {
       button.addEventListener('click', () => this.setMode(button.dataset.qdnaMode), { signal });
     }
-    this.find('[data-qdna-check]').addEventListener('click', onCheck, { signal });
+    this.find('[data-qdna-check]').addEventListener('click', event => { this.explicitCheck = true; onCheck(event); }, { signal });
     this.copy.addEventListener('click', async () => {
       const fingerprint = this.fingerprint.textContent;
       try {
@@ -94,7 +94,7 @@ export class QdnaView {
   syncHelix() {
     const imported = this.mode === 'certificate';
     const { state, result } = imported ? this.importedVisual : this.localVisual;
-    this.helix.setState(state, result);
+    this.helix.setState(!imported && state === 'verified' && !this.explicitCheck ? 'idle' : state, result);
     this.helix.setTrustedMatch(Boolean(imported && this.importedTrusted));
   }
 
@@ -117,6 +117,7 @@ export class QdnaView {
     const active = state === 'verified' && result?.valid;
     this.localVisual = { state: active ? 'verified' : state, result };
     if (this.mindlingId !== mindlingId) {
+      this.explicitCheck = false;
       this.mindlingId = mindlingId;
       this.living.reset();
       this.importedVisual = { state: 'idle' };
