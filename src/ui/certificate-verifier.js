@@ -2,7 +2,7 @@ import { MAX_CERTIFICATE_BYTES, QDNA_FINGERPRINT, verifyQdnaCertificate } from '
 
 export function signatureLabel(result) { return result == null ? '—' : result ? 'Valid' : 'Invalid'; }
 
-export function bindCertificateVerifier(root, visual, signal) {
+export function bindCertificateVerifier(root, visual, signal, { compact = false } = {}) {
   const find = selector => root.querySelector(selector);
   const input = find('[data-certificate-file]');
   const trusted = find('[data-trusted-fingerprint]');
@@ -18,8 +18,8 @@ export function bindCertificateVerifier(root, visual, signal) {
     comparison.toggleAttribute('data-match', matched);
     if (!expected || !current?.valid) comparison.textContent = '';
     else if (!QDNA_FINGERPRINT.test(expected)) comparison.textContent = 'Enter all 96 hexadecimal characters of the trusted fingerprint.';
-    else comparison.textContent = matched ?
-      'Matches the trusted fingerprint you entered.' : 'Does not match the trusted fingerprint you entered.';
+    else if (matched) comparison.textContent = compact ? 'Fingerprint matched' : 'Matches the trusted fingerprint you entered.';
+    else comparison.textContent = compact ? 'Fingerprint mismatch' : 'Does not match the trusted fingerprint you entered.';
     visual.setTrustedMatch(matched, current);
   }
 
@@ -28,7 +28,9 @@ export function bindCertificateVerifier(root, visual, signal) {
     find('[data-classical]').textContent = '—';
     find('[data-post-quantum]').textContent = '—';
     find('[data-certificate-details]').hidden = true;
-    find('[data-mindling-id]').textContent = '';
+    const identity = find('[data-mindling-id]');
+    identity.textContent = '';
+    identity.hidden = true;
     find('[data-version]').textContent = '';
     find('[data-fingerprint]').textContent = '';
     compareFingerprint();
@@ -85,7 +87,9 @@ export function bindCertificateVerifier(root, visual, signal) {
       find('[data-post-quantum]').textContent = signatureLabel(result.postQuantum);
       if (result.valid) {
         find('[data-certificate-details]').hidden = false;
-        find('[data-mindling-id]').textContent = result.manifest.mindlingId;
+        const identity = find('[data-mindling-id]');
+        identity.textContent = result.manifest.mindlingId;
+        identity.hidden = false;
         find('[data-version]').textContent = String(result.manifest.version);
         find('[data-fingerprint]').textContent = result.manifest.qdnaFingerprint;
       }
