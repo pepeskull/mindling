@@ -265,7 +265,13 @@
 
 /* Quantum Workspace: shared Memory panel treatment, stable columns. */
 .qdna-page { padding:20px clamp(20px,3.2vw,60px) 16px; background:var(--void); }
-.qdna-workspace-heading { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+.qdna-workspace-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
 .qdna-workspace-heading h1 { font-size:25px; font-weight:430; letter-spacing:-.7px; margin:0; }
 .qdna-page .qdna-layout { width:100%; min-height:calc(100% - 48px); grid-template-columns:minmax(155px,.65fr) minmax(0,2fr) minmax(300px,1.35fr); gap:17px; align-items:stretch; }
 .qdna-page :is(.qdna-workspace-nav,.qdna-hero,.qdna-details) { border:1px solid var(--border-subtle); border-radius:var(--radius); background:linear-gradient(135deg,rgba(16,18,20,.67),rgba(6,7,8,.55)); backdrop-filter:blur(22px) saturate(115%); min-width:0; }
