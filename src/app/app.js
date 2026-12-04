@@ -21,6 +21,7 @@ import { MindlingDatabase } from '../storage/database.js';
 import { Onboarding } from '../ui/onboarding.js';
 import { createLocalIdentity } from '../identity/identity.js';
 import { ensureLocalQdna, prepareLocalQdna } from '../identity/qdna-local.js';
+import { adoptTimeline } from '../identity/qdna-timeline.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
@@ -58,7 +59,11 @@ export class MindlingApp extends EvolutionPreview {
     this.stabilityRow.innerHTML = '<svg class="life-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><label>Neural Stability</label><strong>—</strong><progress aria-label="Neural Stability" max="100" value="100">100%</progress>';
     document.querySelector('[data-life-warning]').before(this.stabilityRow);
     document.querySelector('#app').classList.add('gameplay-mode');
-    this.qdnaView = new QdnaView(document.querySelector('#qdna-view'), () => this.syncQdna(true), this.listeners.signal);
+    this.qdnaView = new QdnaView(document.querySelector('#qdna-view'), () => this.syncQdna(true), this.listeners.signal, {
+      db: this.db,
+      activeMindling: () => !this.disposed && !this.external?.locked &&
+        this.state.mind?.life.lifeState === 'ALIVE' ? this.state.mind.id : null
+    });
     const legacyLife = this.state.mind?.life.lifeState === 'DECEASED' ? dashboardLife(this.state) : null;
     await super.start({ legacyLife });
     if (this.disposed) return;
@@ -245,7 +250,11 @@ export class MindlingApp extends EvolutionPreview {
       this.state.mind?.id === mind.id && this.state.mind.life.lifeState === 'ALIVE';
     this.qdnaView.update({ state: 'loading' }, mind.id);
     void ensureLocalQdna(this.db, mind, isCurrent, step => { if (isCurrent()) this.qdnaView.progress(step); })
-      .then(status => { if (status && isCurrent()) this.qdnaView.update(status, mind.id); })
+      .then(async status => {
+        if (!status || !isCurrent()) return;
+        await adoptTimeline(this.db, mind.id, status).catch(() => {});
+        if (isCurrent()) this.qdnaView.update(status, mind.id);
+      })
       .catch(() => {
         if (isCurrent()) this.qdnaView.update({ state: 'error', message: 'Q-DNA unavailable. Try verifying again.' }, mind.id);
       })

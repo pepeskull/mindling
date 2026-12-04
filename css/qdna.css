@@ -218,11 +218,44 @@
 .qdna-page details.qdna-trust { margin-top: 12px; }
 .qdna-page details .qdna-fingerprint { margin-block: 9px; }
 .qdna-page details .qdna-fingerprint code { margin-top: 4px; }
+.qdna-v2-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.qdna-v2-nav button { min-height: 32px; padding: 5px 9px; }
+.qdna-v2-nav button[aria-pressed="true"] { color: var(--accent); background: var(--accent-muted); }
+.qdna-v2-panel { min-width: 0; font-size: 12px; }
+.qdna-v2-panel form { display: grid; align-items: start; justify-items: start; gap: 8px; margin: 9px 0; }
+.qdna-v2-panel label { display: grid; gap: 4px; width: 100%; color: var(--text-secondary); }
+.qdna-v2-panel :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-deep);
+  color: var(--text-primary);
+  font: inherit;
+}
+.qdna-v2-panel textarea { min-height: 70px; resize: vertical; }
+.qdna-v2-panel [hidden] { display: none; }
+.qdna-review { margin: 10px 0; padding: 10px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.qdna-review pre { max-height: 140px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--accent); }
+.qdna-v2-panel [data-approve-sign] { background: var(--accent-muted); color: var(--accent); }
+.qdna-exchange { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px; }
+.qdna-events { display: grid; gap: 8px; max-height: 235px; overflow: auto; list-style: none; padding: 0; }
+.qdna-events li { border-bottom: 1px solid var(--border-subtle); padding-bottom: 7px; }
+.qdna-events small { display: block; margin-top: 2px; color: var(--text-secondary); }
 @media (max-width: 800px) {
   .qdna-page { inset: calc(58px + env(safe-area-inset-top)) 0 calc(104px + env(safe-area-inset-bottom)); }
   .qdna-layout { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .qdna-visual { height: clamp(265px, 50dvh, 485px); }
-  .qdna-page .qdna-visual { height: clamp(170px, 35dvh, 310px); }
+  .qdna-page .qdna-visual { height: clamp(170px, 30dvh, 310px); }
   .qdna-details { margin: 0; padding: 18px 0 12px; border-top: 1px solid var(--border-subtle); }
   .gameplay-mode .mindling-id:has(.qdna-gateway:not([hidden])) { display: block; z-index: 8; right: auto; left: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); }
   .input-active .gameplay-mode .mindling-id:has(.qdna-gateway:not([hidden])) { display: none; }

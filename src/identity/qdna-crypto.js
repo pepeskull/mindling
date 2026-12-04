@@ -18,7 +18,11 @@ export function decodeBytes(value, length) {
 }
 
 export async function sha384(value) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', utf8(value)));
+  return sha384Bytes(utf8(value));
+}
+
+export async function sha384Bytes(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
   return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -52,13 +56,28 @@ export async function sealPostQuantumKey(secretKey, manifest) {
   return { wrappingKey, iv, ciphertext };
 }
 
-export async function matchesPostQuantumKey(envelope, manifest) {
+async function openPostQuantumKey(envelope, manifest) {
   const { wrappingKey, iv, ciphertext } = envelope ?? {};
   if (wrappingKey?.extractable !== false || wrappingKey?.type !== 'secret' ||
       wrappingKey.algorithm?.name !== 'AES-GCM' || wrappingKey.algorithm.length !== 256 ||
       !(iv instanceof Uint8Array) || iv.length !== 12 || !(ciphertext instanceof ArrayBuffer) ||
-      ciphertext.byteLength !== ml_dsa65.lengths.secretKey + 16) return false;
-  const secretKey = new Uint8Array(await crypto.subtle.decrypt(envelopeParameters(manifest, iv), wrappingKey, ciphertext));
+      ciphertext.byteLength !== ml_dsa65.lengths.secretKey + 16) return null;
+  return new Uint8Array(await crypto.subtle.decrypt(envelopeParameters(manifest, iv), wrappingKey, ciphertext));
+}
+
+export async function matchesPostQuantumKey(envelope, manifest) {
+  const secretKey = await openPostQuantumKey(envelope, manifest);
+  if (!secretKey) return false;
   try { return base64url(ml_dsa65.getPublicKey(secretKey)) === manifest.keys.postQuantum; }
   finally { secretKey.fill(0); }
+}
+
+export async function signSealedPostQuantum(message, envelope, manifest, assertAuthorized) {
+  const secretKey = await openPostQuantumKey(envelope, manifest);
+  if (!secretKey) throw Error('The saved post-quantum key is unavailable.');
+  try {
+    if (base64url(ml_dsa65.getPublicKey(secretKey)) !== manifest.keys.postQuantum) throw Error('The saved post-quantum key does not match.');
+    await assertAuthorized();
+    return signPostQuantum(message, secretKey);
+  } finally { secretKey.fill(0); }
 }
