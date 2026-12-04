@@ -1,4 +1,5 @@
-import { MAX_DOCUMENT_BYTES } from '../identity/qdna-envelope.js';
+import { ProofOfLifeVerifier } from '../identity/qdna-proof-of-life.js';
+import { MAX_DOCUMENT_BYTES, parseArtifact, verifyContent } from '../identity/qdna-envelope.js';
 import { LivingIdentitySigner } from '../identity/qdna-signing.js';
 import { verifyTimeline } from '../identity/qdna-timeline.js';
 import { utf8 } from '../identity/qdna-crypto.js';
@@ -13,7 +14,7 @@ const reviewMarkup = label => `
   ${exchangeMarkup(label)}
   <p class="qdna-note" data-signing-status role="status"></p>`;
 
-function bindApproval(root, signer, visual, label, signal) {
+function bindApproval(root, signer, visual, label, signal, onSigned) {
   const panel = root.querySelector('[data-signing-review]');
   const approve = root.querySelector('[data-approve-sign]');
   const status = root.querySelector('[data-signing-status]');
@@ -63,6 +64,7 @@ function bindApproval(root, signer, visual, label, signal) {
       const artifact = await signer.approve(review, event, step => { if (active()) visual.verificationStep(step); });
       if (!active()) return;
       publish(artifact);
+      onSigned?.(artifact);
       status.textContent = 'Both signatures saved. Ready to export.';
       status.dataset.state = 'verified';
       visual.setState('verified', { classical: true, postQuantum: true });
@@ -73,19 +75,51 @@ function bindApproval(root, signer, visual, label, signal) {
   return { invalidate, prepare, status };
 }
 
-function bindProofSigning(root, signer, visual, signal) {
+function bindProofSigning(root, signer, visual, signal, activeIdentity) {
   root.innerHTML = `
-    <p class="qdna-note">Confirm control of both identity keys.</p>
-    <div data-proof-import>${artifactInput('Respond to a verification request')}</div>
+    <div class="qdna-result-card"><div class="qdna-life-symbol" aria-hidden="true">⌁</div><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
+    <details class="qdna-trust"><summary>External verification</summary><div data-proof-import>${artifactInput('Respond to a verification request')}</div>
     ${reviewMarkup('response')}
-    <details class="qdna-trust"><summary>Verify another identity</summary><div data-proof-verifier></div></details>`;
+    <details class="qdna-trust"><summary>Verify another identity</summary><div data-proof-verifier></div></details></details>`;
   const approval = bindApproval(root, signer, visual, 'response', signal);
   const clearFile = bindArtifactInput(root.querySelector('[data-proof-import]'), text => {
     void approval.prepare(() => signer.prepareProof(text), review =>
       `Identity: ${review.fingerprint}\nExpires: ${new Date(review.challengeExpiresAt).toLocaleTimeString()}\n${review.challengeDigest}`);
   }, message => { approval.invalidate(); approval.status.textContent = message; }, signal, () => approval.invalidate());
   const clearVerifier = bindProofVerifier(root.querySelector('[data-proof-verifier]'), visual, signal);
-  return { ...approval, reset() { approval.invalidate(); clearFile(); clearVerifier(); } };
+  const local = root.querySelector('[data-local-proof]');
+  const status = root.querySelector('[data-local-status]');
+  const title = root.querySelector('[data-life-title]');
+  let generation = 0;
+  local.addEventListener('click', async event => {
+    if (!event.isTrusted || !signer.available || local.disabled) return;
+    approval.invalidate();
+    const current = ++generation;
+    const active = () => current === generation && !signal.aborted;
+    local.disabled = true;
+    title.textContent = 'Checking identity';
+    status.textContent = 'Creating a fresh challenge…';
+    visual.setState('loading');
+    const verifier = new ProofOfLifeVerifier();
+    try {
+      const identity = activeIdentity();
+      const challenge = verifier.create(identity.fingerprint, 'Local identity check');
+      const review = await signer.prepareProof(challenge);
+      if (!active()) return;
+      const artifact = await signer.approve(review, event, step => { if (active()) visual.verificationStep(step); });
+      if (!active()) return;
+      const result = await verifier.verify(artifact, step => { if (active()) visual.verificationStep(step); });
+      if (!active()) return;
+      title.textContent = 'Identity confirmed';
+      status.textContent = 'Both keys verified against a fresh challenge. Saved to Quantum Timeline. Local check only.';
+      local.textContent = 'Check again';
+      visual.setState('verified', result);
+    } catch (error) {
+      if (active()) { title.textContent = 'Identity check incomplete'; status.textContent = error.message; visual.setState('error'); }
+    } finally { verifier.clear(); if (active()) local.disabled = !signer.available; }
+  }, { signal });
+  const invalidate = clear => { generation++; local.disabled = !signer.available; approval.invalidate(clear); if (clear !== false) { title.textContent = 'Prove your identity'; status.textContent = ''; local.textContent = 'Check my identity'; } };
+  return { ...approval, invalidate, reset() { invalidate(); clearFile(); clearVerifier(); } };
 }
 
 function bindContentSigning(root, signer, visual, signal) {
@@ -101,14 +135,34 @@ function bindContentSigning(root, signer, visual, signal) {
     </form>
     ${reviewMarkup('signature')}`;
   const form = root.querySelector('form');
-  const approval = bindApproval(root, signer, visual, 'signature', signal);
+  const result = document.createElement('div');
+  result.className = 'qdna-result-card';
+  result.hidden = true;
+  result.innerHTML = '<h2>Successfully signed</h2><p>Classical signature · Valid<br>Quantum signature · Valid</p><button type="button" data-local-verify>Verify signed content</button><p class="qdna-note" data-local-result role="status"></p><p class="qdna-note">Saved to Quantum Timeline</p>';
+  root.querySelector('[data-exchange]').before(result);
+  let material, signed, revision = 0;
+  const approval = bindApproval(root, signer, visual, 'signature', signal, artifact => {
+    signed = artifact; result.hidden = false; result.querySelector('[data-local-result]').textContent = '';
+  });
+  const invalidate = clear => { revision++; material = signed = null; result.hidden = true; approval.invalidate(clear); };
+  result.querySelector('button').addEventListener('click', async () => {
+    if (!signed || !material) return;
+    const current = ++revision, artifact = signed, bytes = material;
+    const active = () => current === revision && !signal.aborted;
+    const status = result.querySelector('[data-local-result]');
+    status.textContent = 'Verifying original content…';
+    try {
+      const verified = await verifyContent(parseArtifact(artifact), bytes, step => { if (active()) visual.verificationStep(step); });
+      if (active()) { status.textContent = 'Original content and both signatures verified.'; visual.setState('verified', verified); }
+    } catch (error) { if (active()) { status.textContent = error.message; visual.setState('error'); } }
+  }, { signal });
   const syncFields = () => {
     const file = form.elements.kind.value === 'document';
     root.querySelector('[data-source-text]').hidden = file;
     root.querySelector('[data-source-file]').hidden = !file;
   };
   for (const event of ['input', 'change']) form.addEventListener(event, () => {
-    approval.invalidate();
+    invalidate();
     syncFields();
   }, { signal });
   form.addEventListener('submit', event => {
@@ -117,13 +171,15 @@ function bindContentSigning(root, signer, visual, signal) {
     const contentType = kind.value, selected = document.files[0], exact = text.value, reason = purpose.value.trim();
     const matches = () => kind.value === contentType && purpose.value.trim() === reason &&
       (contentType === 'document' ? selected === document.files[0] : text.value === exact);
+    invalidate();
     void approval.prepare(async isCurrent => {
       const bytes = contentType === 'document' ? await readLocalFile(selected, MAX_DOCUMENT_BYTES) : utf8(exact);
       if (!isCurrent() || !matches()) throw Error('The material changed. Review it again.');
+      material = bytes;
       return signer.prepareContent(bytes, contentType, reason);
     }, review => contentType === 'document' ? `${selected.name} · ${review.byteLength.toLocaleString()} bytes\nSHA-384 ${review.contentDigest}` : exact, matches);
   }, { signal });
-  return { ...approval, reset() { approval.invalidate(); form.reset(); syncFields(); } };
+  return { ...approval, invalidate, reset() { invalidate(); form.reset(); syncFields(); } };
 }
 
 const EVENT_NAMES = {
@@ -202,7 +258,7 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (mode === activeMode) sync();
     }
   });
-  const proof = bindProofSigning(root.querySelector('[data-v2-panel="proof"]'), signer, visual('proof'), signal);
+  const proof = bindProofSigning(root.querySelector('[data-v2-panel="proof"]'), signer, visual('proof'), signal, activeIdentity);
   const sign = bindContentSigning(root.querySelector('[data-v2-panel="sign"]'), signer, visual('sign'), signal);
   const timeline = bindTimeline(root.querySelector('[data-v2-panel="timeline"]'), db, () => activeIdentity()?.fingerprint, signal);
   signal.addEventListener('abort', () => signer.invalidate(), { once: true });
@@ -229,6 +285,9 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       for (const control of root.querySelectorAll('[data-proof-import] :is(input,textarea,button), [data-v2-panel="sign"] form :is(input,select,textarea,button)')) {
         control.disabled = !allowed;
       }
+      const local = root.querySelector('[data-local-proof]');
+      if (!allowed) local.disabled = true;
+      else if (root.querySelector('[data-life-title]').textContent !== 'Checking identity') local.disabled = false;
       for (const note of root.querySelectorAll('[data-v2-unavailable]')) note.hidden = allowed;
     }
   };

@@ -290,3 +290,19 @@
 .qdna-page .qdna-events li::before { content:""; position:absolute; left:-4px; top:4px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
 @media(max-width:1000px) { .qdna-page .qdna-layout { grid-template-columns:minmax(0,1fr) minmax(280px,1fr); } .qdna-workspace-nav { grid-column:1/-1; } .qdna-workspace-nav :is(.qdna-switch,.qdna-v2-nav) { display:flex; flex-wrap:wrap; } .qdna-workspace-nav button { width:auto; } }
 @media(max-width:650px) { .qdna-page .qdna-layout { grid-template-columns:minmax(0,1fr); } .qdna-page .qdna-visual { min-height:220px; max-height:300px; } .qdna-page .qdna-details { padding:16px; } }
+
+/* Living identity results and external verifier use the same workspace language. */
+.qdna-result-card { border:1px solid var(--border-subtle); border-radius:var(--radius); padding:20px; margin:12px 0; background:var(--surface-deep); }
+.qdna-result-card[hidden] { display:none; }
+.qdna-result-card h2 { font-size:19px; font-weight:450; color:var(--accent); margin:10px 0; }
+.qdna-result-card p { line-height:1.7; }
+.qdna-result-card button { width:100%; background:var(--accent-muted); color:var(--accent); }
+.qdna-life-symbol { display:grid; place-items:center; width:120px; height:120px; margin:8px auto 20px; border:1px solid var(--border-hover); border-radius:50%; outline:1px dashed var(--border-subtle); outline-offset:8px; color:var(--accent); font-size:60px; }
+.qdna-result-card:has([data-local-proof]) { text-align:center; }
+.qdna-verify { background:var(--void); }
+.qdna-verify .qdna-layout { align-items:stretch; gap:17px; min-height:0; }
+.qdna-verify :is(.qdna-hero,.qdna-details) { margin:0; padding:24px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:linear-gradient(135deg,rgba(16,18,20,.67),rgba(6,7,8,.55)); }
+.qdna-verify .qdna-heading { padding:0; }
+.qdna-verify .qdna-heading h1 { font-size:25px; }
+.qdna-verify .qdna-visual { height:clamp(240px,50vh,520px); }
+.qdna-verify input[type=file]::file-selector-button { background:var(--accent-muted); color:var(--accent); border:1px solid var(--border-hover); border-radius:5px; padding:7px 10px; cursor:pointer; }
