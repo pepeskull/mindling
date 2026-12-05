@@ -452,7 +452,7 @@
 /* V2.2.1: independent navigation glass panel; camera controls untouched. */
 .qdna-page:not(.qdna-focus) .qdna-layout{grid-template-columns:minmax(155px,190px) minmax(0,1.8fr) minmax(280px,1fr);align-items:stretch;gap:17px}
 .qdna-page .qdna-workspace-nav{margin:0;padding:20px 14px;min-width:0}
-.qdna-page .qdna-side-nav{display:grid;gap:20px}
+.qdna-page .qdna-side-nav{display:grid;gap:20px;border: 0px solid rgba(255, 255, 255, .035);border-radius: 9px;background: none;}
 .qdna-page .qdna-nav-group{display:grid;gap:5px}
 .qdna-page .qdna-nav-group>p{margin:0 0 4px;padding:0 8px;color:var(--text-secondary);font-size:10px;letter-spacing:.13em;text-transform:uppercase}
 .qdna-page .qdna-side-nav button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:10px 9px;min-height:40px;border:1px solid transparent;background:transparent;white-space:normal}
