@@ -20,7 +20,12 @@ export function renderSealDetail(host,finding) {
   heading.dataset.tone=finding.status;
   const header=node('div',undefined,'seal-detail-header');
   const info=node('details',undefined,'seal-info');
-  const infoToggle=node('summary','ⓘ');infoToggle.setAttribute('aria-label','About memory seals');
+  const infoToggle=node('summary');infoToggle.setAttribute('aria-label','About memory seals');
+  const svgNS='http://www.w3.org/2000/svg',icon=document.createElementNS(svgNS,'svg');
+  for(const [key,value] of Object.entries({viewBox:'0 0 24 24','aria-hidden':'true',focusable:'false'}))icon.setAttribute(key,value);
+  const circle=document.createElementNS(svgNS,'circle');circle.setAttribute('cx','12');circle.setAttribute('cy','12');circle.setAttribute('r','9');
+  const path=document.createElementNS(svgNS,'path');path.setAttribute('d','M12 11v5 M12 8h.01');
+  icon.append(circle,path);infoToggle.append(icon);
   info.append(infoToggle,node('p',"Seals verify integrity and origin, not factual accuracy. Signing times are self-reported. Legacy seals attest to the stored memory at sealing time, not its original creation date.",'seal-info-copy'));info.open=Boolean(wasInfoOpen);
   header.append(heading,info);host.append(header);
   const fields=node('dl',undefined,'seal-detail-facts');
