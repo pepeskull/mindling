@@ -24,7 +24,7 @@ export class NeuralMemoryView {
   constructor(root,{onLearningTask=null,onMergeAreas=null,onConnectMemories=null,onConnectAreas=null,onMemoryView=null}={}){
     this.onConnectAreas=onConnectAreas;this.onConnectMemories=onConnectMemories;this.connectionBusy=false;this.onLearningTask=onLearningTask;this.onMergeAreas=onMergeAreas;this.onMemoryView=onMemoryView;this.taskQuery='';this.taskFilter='all';this.taskPage=0;this.savedPositions={};this.memoryOffsets={};this.viewRevision=0;this.saveChain=Promise.resolve();
     this.state=null;this.positions=new Map();this.colors=new Map();this.taskNodes=new Map();this.root=root;this.visible=false;this.autoFit=true;this.dirty=true;this.frame=null;this.selected=null;this.hover=null;this.area='all';this.query='';this.page=0;this.zoom=1;this.pan={x:0,y:0};this.abort=new AbortController();this.generation=0;
-    root.innerHTML=`<div class="memory-stat-strip" aria-label="Memory statistics"></div>
+    root.innerHTML=`<div class="memory-stat-header"><div class="memory-stat-strip" aria-label="Memory statistics"></div></div>
       <div class="neural-memory-grid"><section class="knowledge-graph-panel" aria-labelledby="knowledge-areas-title"><div class="knowledge-explorer">
       <section class="knowledge-sidebar" aria-labelledby="memory-sidebar-title">
         <header class="graph-panel-heading"><h3 class="memory-eyebrow" id="memory-sidebar-title">01 / LEARNING &amp; MEMORY</h3></header>
