@@ -61,7 +61,7 @@ export class Dashboard {
       const row = this.memorySealRow = document.createElement('button');
       row.type = 'button'; row.className = 'memory-seal-status'; row.dataset.tone = 'neutral';
       row.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg><strong>Quantum Memory Seal</strong><span role="status">Verification pending</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-      document.querySelector('#memory-view .memory-stat-strip').after(row);
+      document.querySelector('#memory-view .memory-stat-header').append(row);
       this.#listen(row, 'click', () => { this.#setPrimaryView('quantum-dna'); onOpenMemorySeal(); });
     }
     this.#development = new DevelopmentView(document.querySelector("#development-view"));
