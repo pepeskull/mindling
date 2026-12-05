@@ -23,6 +23,7 @@ import { createLocalIdentity } from '../identity/identity.js';
 import { ensureLocalQdna, prepareLocalQdna } from '../identity/qdna-local.js';
 import { adoptTimeline } from '../identity/qdna-timeline.js';
 import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
+import { inspectDevelopmentSeal } from '../identity/qdna-development-seal.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
@@ -47,6 +48,11 @@ export class MindlingApp extends EvolutionPreview {
         return inspectMemoryIntegrity(this.db, id);
       },
       onOpenMemorySeal: memoryId => this.qdnaView?.openMemorySeal(memoryId),
+      onDevelopmentSeal: id => {
+        if(this.disposed||this.external?.locked||this.state?.mind?.id!==id||this.state.mind.life.lifeState!=='ALIVE')throw Error('Development seal unavailable.');
+        return inspectDevelopmentSeal(this.db,id);
+      },
+      onOpenDevelopmentSeal:()=>this.qdnaView?.setMode('timeline'),
       onQuantumDnaView: visible => this.qdnaView?.setVisible(visible && this.state.mind?.life.lifeState === 'ALIVE')
     };
   }
@@ -262,7 +268,7 @@ export class MindlingApp extends EvolutionPreview {
         await adoptTimeline(this.db, mind.id, status).catch(() => {});
         if (isCurrent()) {
           this.qdnaView.update(status, mind.id);
-          if (status.state === 'verified' && this.state.mind.memories.length) await this.change(s => s, { preserveGameplay: true });
+          if (status.state === 'verified') await this.change(s => s, { preserveGameplay: true });
         }
       })
       .catch(() => {

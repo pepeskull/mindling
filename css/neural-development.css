@@ -84,3 +84,6 @@
 @media(max-width:800px) { .development-grid { grid-template-columns: minmax(0,1fr); overflow-y: auto; } .development-evolution { min-height: 560px; } .development-pathways { overflow: visible; } .development-progression { grid-template-columns: minmax(0,1fr); gap: 14px; } }
 
 .development-progression > *, .development-progression .development-metrics > div { min-width: 0; }
+
+/* Development Seal uses the same discreet status row as Memory. */
+.development-view .development-seal-status{flex:none;align-self:stretch;width:100%;margin:0;text-align:left;font-size:12px;min-height:44px;padding:10px 14px}

@@ -8,10 +8,12 @@ import { loadResearchPermissions, saveResearchPermissions, assertResearchGrant }
 import { lifecycleLock, localTimelineEvent, timelineHeadId } from '../identity/qdna-lifecycle.js';
 import { memoryHeadId, memorySnapshot, createMemorySeal, verifyMemoryLedger } from '../identity/qdna-memory-seal.js';
 import { planMemorySeals } from '../identity/qdna-memory-plan.js';
+import { developmentHeadId, observeDevelopment, prepareDevelopmentSeal } from '../identity/qdna-development-seal.js';
+import { planDevelopment } from '../identity/qdna-development-plan.js';
 
 const DB_NAME = "mindling-db";
-const DB_VERSION = 6;
-const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity","qdnaEvents","qdnaMemorySeals"];
+const DB_VERSION = 7;
+const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity","qdnaEvents","qdnaMemorySeals","qdnaDevelopmentSeals"];
 const qdnaMarker = id => `qdna:${id}`;
 
 function addQdna(transaction, record) {
@@ -59,6 +61,8 @@ export class MindlingDatabase {
         if (!timeline.indexNames.contains('kind')) timeline.createIndex('kind', 'kind');
         const seals = request.transaction.objectStore('qdnaMemorySeals');
         if (!seals.indexNames.contains('fingerprint')) seals.createIndex('fingerprint', 'fingerprint');
+        const development=request.transaction.objectStore('qdnaDevelopmentSeals');
+        if(!development.indexNames.contains('fingerprint'))development.createIndex('fingerprint','fingerprint');
         request.transaction.objectStore("meta").put({ id: "schema", version: DB_VERSION, application: "play-mindling" });
       };
       request.onsuccess = () => { if (abandoned) request.result.close(); else resolve(request.result); };
@@ -84,7 +88,7 @@ export class MindlingDatabase {
     if (!this.#db) throw Error('Database is not open');
     const names = ['gameplay', 'mindling', 'life', 'identity', 'neurons', 'synapses', 'memories', 'pathways', 'energyJournal', 'memorials', 'settings', 'meta', 'qdnaIdentity'];
     return new Promise((resolve, reject) => {
-      const tx = this.#db.transaction([...names, 'qdnaEvents', 'qdnaMemorySeals'], 'readwrite'), data = {};
+      const tx = this.#db.transaction([...names, 'qdnaEvents', 'qdnaMemorySeals', 'qdnaDevelopmentSeals'], 'readwrite'), data = {};
       let next, error, pending = names.length;
       for (const name of names) {
         const request = tx.objectStore(name).getAll();
@@ -101,7 +105,11 @@ export class MindlingDatabase {
             next.revision = (initial.revision || 0) + 1;
             if (initial.mind && next.mind?.id !== initial.mind.id && initial.mind.life.lifeState !== 'DECEASED') throw Error('A living identity cannot be replaced.');
             if (next.mind && next.tombstones.some(item => item.id === next.mind.id) && next.mind.life.lifeState !== 'DECEASED') throw Error('A deceased identity cannot be revived.');
-            const persist = (batch = []) => {
+            const persist = (batch = [], development = null) => {
+            if(development){
+              try{assertLivingIdentity(initial,next.mind.id);assertLivingIdentity(next,next.mind.id);}catch{development=null;}
+              if(development){tx.objectStore('qdnaDevelopmentSeals').add(development);tx.objectStore('meta').put({id:developmentHeadId(development.fingerprint),fingerprint:development.fingerprint,count:development.payload.sequence,hash:development.hash});}
+            }
             if (batch.length) {
               try { assertLivingIdentity(initial, next.mind.id); assertLivingIdentity(next, next.mind.id); } catch { batch = []; }
               if (batch.length) {
@@ -147,19 +155,24 @@ export class MindlingDatabase {
             const marker = data.meta.find(item => item.id === qdnaMarker(id));
             const signer = data.identity.find(item => item.id === 'mindling:' + id) ??
               data.identity.find(item => item.id === 'local-identity' && item.mindlingId === id);
-            const safePersist = batch => { try { persist(batch); } catch (caught) { error = caught; tx.abort(); } };
+            const safePersist = (batch,development=null) => { try { persist(batch,development); } catch (caught) { error = caught; tx.abort(); } };
             if (!saved || !id || initial.mind?.id !== id || initial.mind.life.lifeState !== 'ALIVE' ||
                 next.mind.life.lifeState !== 'ALIVE' || typeof globalThis.navigator?.locks?.request !== 'function' ||
-                !record || record.version !== 1 || marker?.fingerprint !== record.fingerprint || signer?.mindlingId !== id ||
-                !next.mind.memories.length) { persist(); return; }
+                !record || record.version !== 1 || marker?.fingerprint !== record.fingerprint || signer?.mindlingId !== id) { persist(); return; }
             const head = data.meta.find(item => item.id === memoryHeadId(record.fingerprint));
             const read = tx.objectStore('qdnaMemorySeals').index('fingerprint').getAll(record.fingerprint);
-            read.onsuccess = () => {
-              let plan;
-              try { plan = planMemorySeals(initial.mind.memories, next.mind.memories, read.result, memorySnapshot); }
-              catch { safePersist([]); return; }
-              if (!plan.length) { safePersist([]); return; }
-              let finished = false, cancelled = false, batch = [];
+            const developmentHead=data.meta.find(item=>item.id===developmentHeadId(record.fingerprint));
+            const developmentRead=tx.objectStore('qdnaDevelopmentSeals').index('fingerprint').getAll(record.fingerprint);
+            read.onsuccess = developmentRead.onsuccess = () => {
+              if(read.readyState!=='done'||developmentRead.readyState!=='done')return;
+              let plan=[],before,after,wantsDevelopment=false;
+              try { plan = planMemorySeals(initial.mind.memories, next.mind.memories, read.result, memorySnapshot); }catch{}
+              try{
+                before=observeDevelopment(initial.mind);after=observeDevelopment(next.mind);
+                wantsDevelopment=!developmentHead||planDevelopment(before,after).length>0;
+              }catch{}
+              if (!plan.length&&!wantsDevelopment) { safePersist([]); return; }
+              let finished = false, cancelled = false, batch = [], development=null;
               const deadline = Date.now() + 15000;
               const authorized = async () => {
                 if (cancelled || Date.now() >= deadline) throw Error('Memory seal preparation expired.');
@@ -169,7 +182,7 @@ export class MindlingDatabase {
               const pulse = () => {
                 const keep = tx.objectStore('meta').get('schema');
                 keep.onsuccess = () => {
-                  if (finished) safePersist(batch);
+                  if (finished) safePersist(batch,development);
                   else if (Date.now() >= deadline) { cancelled = true; safePersist([]); }
                   else pulse();
                 };
@@ -177,6 +190,10 @@ export class MindlingDatabase {
               pulse();
               void (async () => {
                 await authorized();
+                if(wantsDevelopment){
+                  try{development=await prepareDevelopmentSeal({identity:signer,record,head:developmentHead,seals:developmentRead.result,before,after,gameplayRevision:next.revision,assertAuthorized:authorized});}catch{development=null;}
+                }
+                if(!plan.length)return;
                 const ledger = await verifyMemoryLedger({ head, seals: read.result }, record.certificate);
                 let previous = ledger.hash, sequence = ledger.count;
                 const prepared = [];
@@ -220,6 +237,16 @@ export class MindlingDatabase {
     });
   }
 
+  readDevelopmentSealLedger(fingerprint) {
+    if(!this.#db)return Promise.reject(Error('Database is not open'));
+    return new Promise((resolve,reject)=>{
+      const tx=this.#db.transaction(['meta','qdnaDevelopmentSeals'],'readonly');
+      const head=tx.objectStore('meta').get(developmentHeadId(fingerprint));
+      const seals=tx.objectStore('qdnaDevelopmentSeals').index('fingerprint').getAll(fingerprint);
+      tx.oncomplete=()=>resolve({head:head.result,seals:seals.result});
+      tx.onabort=()=>reject(tx.error||Error('Could not read development seals.'));
+    });
+  }
   readMemorySealLedger(fingerprint) {
     if (!this.#db) return Promise.reject(Error('Database is not open'));
     return new Promise((resolve, reject) => {

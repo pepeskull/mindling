@@ -3,6 +3,7 @@ import { MAX_DOCUMENT_BYTES, parseArtifact, verifyContent } from '../identity/qd
 import { LivingIdentitySigner } from '../identity/qdna-signing.js';
 import { verifyTimeline } from '../identity/qdna-timeline.js';
 import { readMemoryJourney } from '../identity/qdna-memory-seal.js';
+import { readDevelopmentJourney } from '../identity/qdna-development-seal.js';
 import { utf8 } from '../identity/qdna-crypto.js';
 import { artifactInput, bindArtifactInput, bindExchange, bindProofVerifier, bindSignatureVerifier, exchangeMarkup, readLocalFile } from './qdna-artifact-tools.js';
 
@@ -244,12 +245,15 @@ function bindTimeline(root, db, current, signal) {
       status.textContent = timeline ? 'Signed history verified · Latest 5 events' : 'No local history yet.';
       if (!timeline) {list.replaceChildren();entriesKey=null;return;}
       const { anchor, signed, observations } = timeline;
-      let memoryEvents = [];
+      let memoryEvents = [],developmentEvents=[],unavailable=[];
       try { memoryEvents = await readMemoryJourney(db, anchor); }
-      catch { if (valid()) status.textContent = 'Identity history verified · Memory history unavailable'; }
+      catch { unavailable.push('Memory'); }
+      try { developmentEvents = await readDevelopmentJourney(db, anchor); }
+      catch { unavailable.push('Development'); }
       if (!valid()) return;
+      if(unavailable.length)status.textContent='Identity history verified · '+unavailable.join(' and ')+' history unavailable';
       const entries = [
-        ...memoryEvents,
+        ...memoryEvents,...developmentEvents,
         { title: anchor.activation === 'genesis' ? 'Genesis' : 'Migration', at: Date.parse(anchor.activatedAt), label: 'Signed V1 certificate' },
         ...[...signed, ...observations].sort((a, b) => a.at - b.at).map(event => ({
           title: EVENT_NAMES[event.kind], at: event.at, label: event.signatures ? 'Hybrid signed' : 'Local observation'

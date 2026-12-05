@@ -45,7 +45,7 @@ export class Dashboard {
   #onCancelClarification;
   #interaction = null;
 
-  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, onMemorySeal=null, onOpenMemorySeal=null, readOnly = false, careClock=Date.now } = {}) {
+  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, onMemorySeal=null, onOpenMemorySeal=null, onDevelopmentSeal=null, onOpenDevelopmentSeal=null, readOnly = false, careClock=Date.now } = {}) {
     for(const node of document.querySelectorAll('[data-activity-mode], [data-input-mode]')){
       const mode=node.dataset.activityMode||node.dataset.inputMode,policy=LIFE_RULES.activity[mode];if(!policy)continue;
       const reward=activityReward(mode),label=`${policy.label}: ${policy.energyCost} Energy · +${reward} XP`;
@@ -65,6 +65,13 @@ export class Dashboard {
       this.#listen(row, 'click', () => { this.#setPrimaryView('quantum-dna'); onOpenMemorySeal(); });
     }
     this.#development = new DevelopmentView(document.querySelector("#development-view"));
+    if(onDevelopmentSeal&&onOpenDevelopmentSeal&&!readOnly){
+      this.onDevelopmentSeal=onDevelopmentSeal;
+      const row=this.developmentSealRow=document.createElement('button');row.type='button';row.className='memory-seal-status development-seal-status';row.dataset.tone='neutral';
+      row.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6"/></svg><strong>Quantum Development Seal</strong><span role="status">Verification pending</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+      document.querySelector('#development-view').prepend(row);
+      this.#listen(row,'click',()=>{if(!this.locked&&!this.#legacy){this.#setPrimaryView('quantum-dna');onOpenDevelopmentSeal();}});
+    }
     this.integration=new IntegrationView(document.querySelector('#network-view'));
     this.#onViewChange = onViewChange;
     this.onQuantumDnaView = onQuantumDnaView;
@@ -199,10 +206,22 @@ export class Dashboard {
   #renderMemoryDevelopment() {
     this.#memoryMap.update(this.#state);
     if (this.primaryView === 'memories') this.refreshMemorySeal();
+    if(this.primaryView==='development')this.refreshDevelopmentSeal();
     this.#development.update(this.#state, this.#life);
     this.integration.update(this.#state);
   }
 
+  refreshDevelopmentSeal(){
+    const row=this.developmentSealRow,id=this.#state?.mindlingId;
+    if(!row||!id||this.locked||this.#legacy||this.primaryView!=='development')return;
+    const token=this.developmentSealToken={},label=row.querySelector('span');
+    if(this.developmentSealIdentity!==id){this.developmentSealIdentity=id;row.dataset.tone='neutral';label.textContent='Verification pending';}
+    Promise.resolve().then(()=>this.onDevelopmentSeal(id)).then(result=>{
+      if(this.developmentSealToken!==token||this.#state?.mindlingId!==id||this.primaryView!=='development'||this.locked||this.#legacy)return;
+      row.dataset.tone=result.events.length?'verified':'neutral';
+      label.textContent=result.events.length?result.events.length+' verified '+(result.events.length===1?'milestone':'milestones'):result.baseline?'No new milestones yet':'Awaiting first seal';
+    }).catch(()=>{if(this.developmentSealToken===token&&this.#state?.mindlingId===id){row.dataset.tone='warning';label.textContent='Verification required';}});
+  }
   refreshMemorySeal() {
     const row = this.memorySealRow, id = this.#state?.mindlingId;
     if (!row || !id || this.locked || this.#legacy) return;
@@ -234,6 +253,7 @@ export class Dashboard {
     const memory = view === "memories", development = view === "development";
     document.querySelector("#development-view").hidden = !development;
     this.#development.setVisible(development);
+    if(development)this.refreshDevelopmentSeal();else this.developmentSealToken=null;
     document.querySelector("#app").classList.toggle("development-mode", development);
     document.querySelector("#memory-view").hidden = !memory;
     this.#memoryMap.setVisible(memory);
