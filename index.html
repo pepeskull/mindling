@@ -155,31 +155,17 @@
     <main id="qdna-view" class="qdna-page" aria-labelledby="qdna-title" hidden>
       <header class="qdna-workspace-heading"><h1 id="qdna-title" tabindex="-1">Quantum DNA</h1><p class="qdna-identity" data-qdna-mindling></p></header>
       <div class="qdna-layout">
+<aside class="qdna-workspace-nav glass-panel"><p class="qdna-eyebrow">01 / NAVIGATION</p><nav class="qdna-side-nav" aria-label="Quantum DNA tools">
+<div class="qdna-nav-group"><p>Identity</p><button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M9 12l2 2 4-4"/></svg><span>Inspect</span></button><button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6"/></svg><span>Authenticate</span></button></div>
+<div class="qdna-nav-group"><p>Exchange</p><button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h5l11-11-5-5L4 15z M12 7l5 5"/></svg><span>Sign</span></button><button type="button" data-qdna-mode="exchange" aria-pressed="false" aria-controls="qdna-exchange-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5 M8 12l3 3 5-6"/></svg><span>Verify</span></button><button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5 M8 12l3 3 5-6"/></svg><span>Imported</span></button></div>
+<div class="qdna-nav-group"><p>Journey</p><button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2 M3 12a9 9 0 1 1 9 9 M3 6v6h6"/></svg><span>Timeline</span></button><button type="button" data-qdna-mode="seal" aria-pressed="false" aria-controls="qdna-seal-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6"/></svg><span>Memory Seal</span></button></div>
+</nav></aside>
         
         <div class="qdna-hero glass-panel">
           <header class="qdna-heading"><p class="qdna-eyebrow">02 / QUANTUM STRUCTURE</p><h2 data-core-title>Living identity</h2><button type="button" data-core-focus aria-pressed="false">Focus</button></header>
           <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
 <div class="qdna-core-controls" role="group" aria-label="DNA camera"><button type="button" data-camera="in" aria-label="Zoom in">＋</button><button type="button" data-camera="out" aria-label="Zoom out">−</button><button type="button" data-camera="reset">Reset view</button><button type="button" data-camera="pause" aria-pressed="false">Pause</button><button type="button" data-camera="capture">Capture</button></div><p class="qdna-note qdna-core-hint">Drag to explore · Scroll to zoom</p><p data-camera-status role="status" class="qdna-note"></p>
-<aside class="qdna-workspace-nav glass-panel"><p class="qdna-eyebrow">QUANTUM CORE</p>
-  <div class="qdna-switch qdna-main-nav" role="group" aria-label="Quantum DNA sections">
-    <button type="button" data-qdna-group="identity" aria-pressed="true" aria-controls="qdna-nav-identity">Identity</button>
-    <button type="button" data-qdna-group="exchange" aria-pressed="false" aria-controls="qdna-nav-exchange">Exchange</button>
-    <button type="button" data-qdna-group="journey" aria-pressed="false" aria-controls="qdna-nav-journey">Journey</button>
-  </div>
-  <nav class="qdna-v2-nav" id="qdna-nav-identity" data-qdna-group-panel="identity" aria-label="Identity tools">
-    <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">Inspect</button>
-    <button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof">Authenticate</button>
-  </nav>
-  <nav class="qdna-v2-nav" id="qdna-nav-exchange" data-qdna-group-panel="exchange" aria-label="Exchange tools" hidden>
-    <button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign">Sign</button>
-    <button type="button" data-qdna-mode="exchange" aria-pressed="false" aria-controls="qdna-exchange-panel">Verify</button>
-    <button type="button" data-qdna-mode="share" aria-pressed="false" aria-controls="qdna-identity-panel">Share</button>
-    <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
-  </nav>
-  <nav class="qdna-v2-nav" id="qdna-nav-journey" data-qdna-group-panel="journey" aria-label="Journey tools" hidden>
-    <button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline">Timeline</button>
-    <button type="button" data-qdna-mode="seal" aria-pressed="false" aria-controls="qdna-seal-panel">Memory Seal</button>
-  </nav></aside>
+
         </div>
         <div class="qdna-details glass-panel" data-certificate-verifier>
           <p class="qdna-eyebrow">03 / IDENTITY TOOLS</p><div class="qdna-toolbar" hidden><details class="qdna-trust qdna-external"><summary>External certificate</summary>

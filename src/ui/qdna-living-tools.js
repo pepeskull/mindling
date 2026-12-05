@@ -222,23 +222,27 @@ function bindTimeline(root, db, current, signal) {
   const select = root.querySelector('select');
   const status = root.querySelector('[data-timeline-status]');
   const list = root.querySelector('ol');
-  let revision = 0;
+  let revision = 0, entriesKey=null, identitiesKey=null;
   async function load(refresh) {
     const active = ++revision;
     const valid = () => active === revision && !signal.aborted;
-    list.replaceChildren();
-    status.textContent = 'Checking local history…';
+    if(entriesKey===null)status.textContent = 'Checking local history…';
     try {
       if (refresh) {
         const identities = await db.listQdnaTimelines();
         if (!valid()) return;
-        select.replaceChildren(...identities.map(anchor => new Option(anchor.mindlingId, anchor.fingerprint)));
-        if (identities.some(anchor => anchor.fingerprint === current())) select.value = current();
+        const key=JSON.stringify(identities.map(a=>[a.mindlingId,a.fingerprint]));
+        if(key!==identitiesKey){
+          const previous=select.value;identitiesKey=key;
+          select.replaceChildren(...identities.map(anchor => new Option(anchor.mindlingId, anchor.fingerprint)));
+          if(identities.some(a=>a.fingerprint===previous))select.value=previous;
+          else if(identities.some(a=>a.fingerprint===current()))select.value=current();
+        }
       }
       const timeline = select.value && await verifyTimeline(await db.readQdnaTimeline(select.value));
       if (!valid()) return;
       status.textContent = timeline ? 'Signed history verified · Latest 5 events' : 'No local history yet.';
-      if (!timeline) return;
+      if (!timeline) {list.replaceChildren();entriesKey=null;return;}
       const { anchor, signed, observations } = timeline;
       let memoryEvents = [];
       try { memoryEvents = await readMemoryJourney(db, anchor); }
@@ -251,7 +255,10 @@ function bindTimeline(root, db, current, signal) {
           title: EVENT_NAMES[event.kind], at: event.at, label: event.signatures ? 'Hybrid signed' : 'Local observation'
         }))
       ];
-      for (const entry of entries.sort((a, b) => b.at - a.at).slice(0, 5)) {
+      const latest=entries.sort((a,b)=>b.at-a.at).slice(0,5),key=JSON.stringify([select.value,latest]);
+      if(entriesKey===key)return;
+      entriesKey=key;list.replaceChildren();
+      for (const entry of latest) {
         const item = document.createElement('li');
         const title = document.createElement('strong');
         const meta = document.createElement('small');
@@ -260,9 +267,9 @@ function bindTimeline(root, db, current, signal) {
         const marker=document.createElement('span'); marker.className='qdna-event-marker'; marker.textContent=entry.label==='Local observation'?'○':'◇'; marker.setAttribute('aria-hidden','true'); item.append(marker,title, meta);
         list.append(item);
       }
-    } catch (error) { if (valid()) status.textContent = error.message; }
+    } catch (error) { if (valid()) {status.textContent = error.message;list.replaceChildren();entriesKey=null;} }
   }
-  select.addEventListener('change', () => void load(false), { signal });
+  select.addEventListener('change', () => {list.replaceChildren();entriesKey=null;void load(false);}, { signal });
   return () => load(true);
 }
 
@@ -318,6 +325,7 @@ export function bindLivingIdentity(root, db, activeIdentity, render, signal) {
       if (previous === 'sign') sign.invalidate(false);
     },
     reset() { this.hide(); proof.reset(); sign.reset(); clearSignature(); for(const key of Object.keys(states)) delete states[key]; },
+    refreshTimeline() { if (activeMode === 'timeline') void timeline(); },
     updateControls() {
       const allowed = signer.available;
       for (const control of root.querySelectorAll('[data-proof-import] :is(input,textarea,button), [data-v2-panel="sign"] form :is(input,select,textarea,button)')) {

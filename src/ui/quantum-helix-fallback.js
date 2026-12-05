@@ -1,3 +1,4 @@
+import { verificationFlow } from './quantum-verification-flow.js';
 const TAU = 2 * Math.PI;
 const ease = (value, target, rate) => value + (target - value) * rate;
 const fract = value => value - Math.floor(value);
@@ -65,6 +66,8 @@ export class QuantumHelix {
   }
 
   setState(state, results = {}) {
+    if(state==='verified'&&this.state!=='verified')this.flowStarted=performance.now();
+    if(state!=='verified')this.flowStarted=null;
     this.state = state;
     this.results = { ...results };
     if (state !== 'verified') this.setTrustedMatch(false);
@@ -152,11 +155,25 @@ export class QuantumHelix {
     this.drawStrands(geometry, false);
     this.drawRungs(geometry);
     this.drawStrands(geometry, true);
+    this.drawVerificationFlow(geometry,still);
     if (!still) {
       this.drawPulses(time);
       this.drawTrustedSweep(geometry, time);
     }
     ctx.globalAlpha = 1;
+  }
+
+  drawVerificationFlow(geometry,still) {
+    const flow=verificationFlow(this.state==='verified'&&this.flowStarted!=null?(performance.now()-this.flowStarted)/1000:-1,still);
+    if(!flow.strength)return;
+    const ctx=this.context;ctx.strokeStyle=this.colors[3]||'#86dba1';ctx.lineWidth=2.2;
+    for(const strand of geometry)for(let i=1;i<strand.length;i++){
+      const axis=(i-.5)/(strand.length-1),distance=2*Math.min(axis,1-axis);
+      if(distance>flow.progress)continue;
+      const a=strand[i-1],b=strand[i];ctx.globalAlpha=flow.strength*(.65+.35*Math.exp(-Math.pow((distance-flow.progress)*20,2)));
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+      if(flow.pulse&&Math.abs(axis-.5)<.055)this.glow(b,2.8,this.colors[3]||'#86dba1',flow.pulse*.7);
+    }
   }
 
   drawField(time) {

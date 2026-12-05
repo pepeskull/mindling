@@ -448,3 +448,18 @@
 
 /* Three top-level sections, with only the active group's tools exposed. */
 .qdna-page .qdna-workspace-nav .qdna-main-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.qdna-page .qdna-workspace-nav [data-qdna-group-panel][hidden]{display:none}.qdna-page .qdna-workspace-nav [data-qdna-group-panel]{padding-top:6px;border-top:1px solid var(--border-subtle)}.qdna-page .qdna-workspace-nav [data-qdna-group-panel] button{font-size:11px;min-height:32px}.qdna-memory-evolution{min-width:0;margin:16px 0}.qdna-memory-evolution label{display:grid;gap:6px;font-size:11px;color:var(--text-secondary)}.qdna-memory-evolution select{width:100%;min-width:0;max-width:100%;padding:10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--surface-glass);color:var(--text-primary)}
+
+/* V2.2.1: independent navigation glass panel; camera controls untouched. */
+.qdna-page:not(.qdna-focus) .qdna-layout{grid-template-columns:minmax(155px,190px) minmax(0,1.8fr) minmax(280px,1fr);align-items:stretch;gap:17px}
+.qdna-page .qdna-workspace-nav{margin:0;padding:20px 14px;min-width:0}
+.qdna-page .qdna-side-nav{display:grid;gap:20px}
+.qdna-page .qdna-nav-group{display:grid;gap:5px}
+.qdna-page .qdna-nav-group>p{margin:0 0 4px;padding:0 8px;color:var(--text-secondary);font-size:10px;letter-spacing:.13em;text-transform:uppercase}
+.qdna-page .qdna-side-nav button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:10px 9px;min-height:40px;border:1px solid transparent;background:transparent;white-space:normal}
+.qdna-page .qdna-side-nav button svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;color:var(--text-secondary)}
+.qdna-page .qdna-side-nav button:hover{background:var(--surface-glass);border-color:var(--border-subtle)}
+.qdna-page .qdna-side-nav button[aria-pressed=true]{background:var(--accent-muted);border-color:var(--border-hover);color:var(--accent)}
+.qdna-page .qdna-side-nav button[aria-pressed=true] svg{color:var(--accent)}
+.qdna-page .qdna-side-nav button[hidden]{display:none}
+@media(max-width:1000px){.qdna-page:not(.qdna-focus) .qdna-layout{grid-template-columns:minmax(0,1fr) minmax(260px,1fr)}.qdna-page .qdna-workspace-nav{grid-column:1/-1}.qdna-page .qdna-side-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+@media(max-width:650px){.qdna-page:not(.qdna-focus) .qdna-layout{grid-template-columns:minmax(0,1fr)}.qdna-page .qdna-workspace-nav{padding:12px 8px}.qdna-page .qdna-side-nav{gap:4px}.qdna-page .qdna-side-nav button{font-size:11px;gap:5px;padding:7px 4px}.qdna-page .qdna-side-nav button svg{width:14px;height:14px}}

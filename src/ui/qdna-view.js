@@ -64,9 +64,6 @@ export class QdnaView {
     for (const button of root.querySelectorAll('[data-qdna-mode]')) {
       button.addEventListener('click', () => this.setMode(button.dataset.qdnaMode), { signal });
     }
-    for (const button of root.querySelectorAll('[data-qdna-group]')) {
-      button.addEventListener('click', () => this.setMode(({identity:'identity',exchange:'exchange',journey:'timeline'})[button.dataset.qdnaGroup]), { signal });
-    }
     this.find('[data-seal-memory]').addEventListener('change',event=>{this.selectedSealId=event.target.value;this.renderSelectedSeal();},{signal});
     this.find('[data-qdna-check]').addEventListener('click', event => { this.explicitCheck = true; onCheck(event); }, { signal });
     this.copy.addEventListener('click', async () => {
@@ -103,6 +100,8 @@ export class QdnaView {
   }
 
   drawImprint(fingerprint) {
+    if(this.imprintFingerprint===fingerprint)return;
+    this.imprintFingerprint=fingerprint;
     const svg = this.find('[data-imprint]'); svg.replaceChildren();
     if (!/^[a-f0-9]{96}$/i.test(fingerprint)) return;
     for (let i=0;i<16;i++) { const n=parseInt(fingerprint.slice(i*6,i*6+6),16); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); for(const [k,val] of Object.entries({cx:60,cy:60,r:8+i*3,fill:'none',stroke:'currentColor','stroke-width':1+n%2,'stroke-opacity':.3+(n%50)/100,'stroke-dasharray':(2+n%17)+' '+(3+(n>>5)%13),transform:'rotate('+(n%360)+' 60 60)'})) c.setAttribute(k,val); svg.append(c); }
@@ -112,12 +111,9 @@ export class QdnaView {
     this.helix.setState('idle');
     this.explicitCheck = false;
     this.mode = mode;
-    const group = ['identity','proof'].includes(mode) ? 'identity' : ['timeline','seal'].includes(mode) ? 'journey' : 'exchange';
-    for (const button of this.root.querySelectorAll('[data-qdna-group]')) button.setAttribute('aria-pressed',String(button.dataset.qdnaGroup===group));
-    for (const panel of this.root.querySelectorAll('[data-qdna-group-panel]')) panel.hidden=panel.dataset.qdnaGroupPanel!==group;
     this.root.dataset.coreMode = mode;
-    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal',share:'Share identity'})[mode];
-    this.find('#qdna-identity-panel').hidden = !['identity','share'].includes(mode);
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal'})[mode];
+    this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     this.find('#qdna-seal-panel').hidden = mode !== 'seal';
     this.memorySealToken = null;
@@ -153,13 +149,18 @@ export class QdnaView {
   }
 
   refreshMemorySeal() {
-    if (this.root.hidden || this.mode !== 'seal') return;
+    if (this.root.hidden) return;
+    if (this.mode === 'timeline') { this.living.refreshTimeline(); return; }
+    if (this.mode !== 'seal') return;
     const panel = this.find('#qdna-seal-panel'), id = this.memorySealMindling();
     const status = panel.querySelector('[data-seal-status]'), stats = panel.querySelector('[data-seal-stats]');
     const token = this.memorySealToken = {};
-    stats.replaceChildren(); status.textContent = 'Verifying memory seals…';
     const select=panel.querySelector('[data-seal-memory]'), detail=panel.querySelector('[data-seal-detail]');
-    select.disabled=true;detail.hidden=true;this.sealFindings=null;
+    if(this.sealViewIdentity!==id || !this.sealFindings){
+      this.sealViewIdentity=id;this.sealFindings=null;this.sealStatsKey=null;this.sealOptionsKey=null;
+      stats.replaceChildren();select.replaceChildren(new Option('Select a memory',''));select.disabled=true;detail.replaceChildren();detail.hidden=true;
+      status.textContent='Verifying memory seals…';
+    }
     if (!id) { status.textContent = 'A living identity is required.'; return; }
     inspectMemoryIntegrity(this.memorySealDb, id).then(result => {
       if (this.memorySealToken !== token || this.memorySealMindling() !== id || this.root.hidden || this.mode !== 'seal') return;
@@ -168,20 +169,33 @@ export class QdnaView {
       const counts = [['Quantum sealed',result.findings.filter(m => m.status === 'quantum-sealed').length],
         ['Legacy sealed',result.findings.filter(m => m.status === 'legacy-sealed').length],
         ['Unsealed',result.findings.filter(m => m.status === 'unsealed').length],['Integrity issues',result.issues]];
-      for (const [label,value] of counts) {
-        const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
-        title.textContent = label; number.textContent = String(value); card.append(title, number); stats.append(card);
+      const statsKey=JSON.stringify(counts);
+      if(statsKey!==this.sealStatsKey){
+        this.sealStatsKey=statsKey;stats.replaceChildren();
+        for (const [label,value] of counts) {
+          const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
+          title.textContent = label; number.textContent = String(value); card.append(title, number); stats.append(card);
+        }
       }
       this.sealFindings=[...result.findings,...(result.missingFindings||[])];
-      select.replaceChildren(new Option('Select a memory',''),...this.sealFindings.map(item=>new Option(item.title+' · '+sealLabel(item.status),item.memoryId)));
+      const optionsKey=JSON.stringify(this.sealFindings.map(item=>[item.memoryId,item.title,item.status]));
+      if(optionsKey!==this.sealOptionsKey){
+        this.sealOptionsKey=optionsKey;
+        select.replaceChildren(new Option('Select a memory',''),...this.sealFindings.map(item=>new Option(item.title+' · '+sealLabel(item.status),item.memoryId)));
+      }
       if(!this.sealFindings.some(item=>item.memoryId===this.selectedSealId))this.selectedSealId=null;
       select.value=this.selectedSealId||'';select.disabled=!this.sealFindings.length;this.renderSelectedSeal();
     }).catch(() => {
-      if (this.memorySealToken === token && this.mode === 'seal') status.textContent = 'Memory ledger could not be verified. No verified status is shown.';
+      if (this.memorySealToken === token && this.mode === 'seal') {
+        this.sealFindings=null;this.sealStatsKey=null;this.sealOptionsKey=null;stats.replaceChildren();
+        select.replaceChildren(new Option('Select a memory',''));select.disabled=true;detail.replaceChildren();detail.hidden=true;
+        status.textContent = 'Memory ledger could not be verified. No verified status is shown.';
+      }
     });
   }
 
   setVisible(visible) {
+    if(this.root.hidden===!visible)return;
     if (!visible) { this.living.hide(); this.setFocus(false); }
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
@@ -234,7 +248,7 @@ export class QdnaView {
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
     this.living.updateControls();
-    if (['identity','share'].includes(this.mode)) this.syncHelix();
+    if (this.mode === 'identity') this.syncHelix();
   }
 
   download() {
