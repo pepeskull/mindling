@@ -2,6 +2,7 @@ import { ProofOfLifeVerifier } from '../identity/qdna-proof-of-life.js';
 import { MAX_DOCUMENT_BYTES, parseArtifact, verifyContent } from '../identity/qdna-envelope.js';
 import { LivingIdentitySigner } from '../identity/qdna-signing.js';
 import { verifyTimeline } from '../identity/qdna-timeline.js';
+import { readMemoryJourney } from '../identity/qdna-memory-seal.js';
 import { utf8 } from '../identity/qdna-crypto.js';
 import { artifactInput, bindArtifactInput, bindExchange, bindProofVerifier, bindSignatureVerifier, exchangeMarkup, readLocalFile } from './qdna-artifact-tools.js';
 
@@ -239,7 +240,12 @@ function bindTimeline(root, db, current, signal) {
       status.textContent = timeline ? 'Signed history verified · Latest 5 events' : 'No local history yet.';
       if (!timeline) return;
       const { anchor, signed, observations } = timeline;
+      let memoryEvents = [];
+      try { memoryEvents = await readMemoryJourney(db, anchor); }
+      catch { if (valid()) status.textContent = 'Identity history verified · Memory history unavailable'; }
+      if (!valid()) return;
       const entries = [
+        ...memoryEvents,
         { title: anchor.activation === 'genesis' ? 'Genesis' : 'Migration', at: Date.parse(anchor.activatedAt), label: 'Signed V1 certificate' },
         ...[...signed, ...observations].sort((a, b) => a.at - b.at).map(event => ({
           title: EVENT_NAMES[event.kind], at: event.at, label: event.signatures ? 'Hybrid signed' : 'Local observation'

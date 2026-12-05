@@ -46,7 +46,7 @@ export class MindlingApp extends EvolutionPreview {
         if (this.disposed || this.external?.locked || this.state?.mind?.id !== id || this.state.mind.life.lifeState !== 'ALIVE') throw Error('Memory seal unavailable.');
         return inspectMemoryIntegrity(this.db, id);
       },
-      onOpenMemorySeal: () => this.qdnaView?.setMode('seal'),
+      onOpenMemorySeal: memoryId => this.qdnaView?.openMemorySeal(memoryId),
       onQuantumDnaView: visible => this.qdnaView?.setVisible(visible && this.state.mind?.life.lifeState === 'ALIVE')
     };
   }

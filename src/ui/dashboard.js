@@ -55,7 +55,7 @@ export class Dashboard {
     this.#onResearchAccess=onResearchAccess;this.onLearningTask=onLearningTask;this.#onClarification=onClarification;this.#onCancelClarification=onCancelClarification;
     this.stageChip=new StageChip(document.querySelector('[data-life-stage]'));
     this.primaryView='dashboard';
-    this.#memoryMap = new NeuralMemoryView(document.querySelector("#memory-view"),{onLearningTask,onMemoryView,onMergeAreas,onConnectMemories,onConnectAreas});
+    this.#memoryMap = new NeuralMemoryView(document.querySelector("#memory-view"),{onLearningTask,onMemoryView,onMergeAreas,onConnectMemories,onConnectAreas,onOpenMemorySeal:onMemorySeal&&onOpenMemorySeal&&!readOnly?memoryId=>{if(!this.locked&&!this.#legacy){this.#setPrimaryView('quantum-dna');onOpenMemorySeal(memoryId);}}:null});
     if (onMemorySeal && onOpenMemorySeal && !readOnly) {
       this.onMemorySeal = onMemorySeal;
       const row = this.memorySealRow = document.createElement('button');
@@ -209,8 +209,10 @@ export class Dashboard {
     const token = this.memorySealToken = {};
     const label = row.querySelector('span');
     row.dataset.tone = 'neutral'; label.textContent = 'Verifying memory seals…';
+    this.#memoryMap.setSealFindings(null,id);
     Promise.resolve().then(() => this.onMemorySeal(id)).then(result => {
       if (this.memorySealToken !== token || this.#state?.mindlingId !== id) return;
+      this.#memoryMap.setSealFindings(result.findings,id);
       row.dataset.tone = result.issues ? 'failed' : result.count && result.count === result.sealed ? 'verified' : 'neutral';
       label.textContent = result.issues ? result.issues + ' integrity issue(s) · Inspect seals' :
         result.sealed + ' of ' + result.count + ' canonical memories sealed';

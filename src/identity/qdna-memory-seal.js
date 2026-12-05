@@ -3,6 +3,7 @@
 import { verifyQdnaCertificate } from './qdna-certificate.js';
 import { base64url, decodeBytes, ECDSA_SHA256, P256, sha384, signSealedPostQuantum, utf8, verifyPostQuantum } from './qdna-crypto.js';
 import { lifecycleLock } from './qdna-lifecycle.js';
+import { projectVerifiedMemoryHistory } from './qdna-memory-history.js';
 
 const DOMAIN = 'mindling-qdna-memory-seal-v1';
 const HASH = /^[a-f0-9]{96}$/;
@@ -185,6 +186,7 @@ async function inspectLocked(db, mindlingId) {
   const gameplay = await db.get('gameplay', 'primary');
   const current = gameplay?.state?.mind?.id === mindlingId ? gameplay.state.mind.memories : [];
   const byId = new Map(current.map(memory => [memory.id, memory]));
+  const { histories, events } = projectVerifiedMemoryHistory(ledger.seals);
   const sealed = new Map(), origins = new Map();
   for (const item of ledger.seals) {
     const id = item.payload.memoryId;
@@ -197,11 +199,22 @@ async function inspectLocked(db, mindlingId) {
     try { matches = !!seal && memorySnapshot(memory) === seal.snapshot; } catch {}
     return { memoryId: memory.id, status: !seal ? 'unsealed' :
       !matches ? 'integrity-failed' : origins.get(memory.id) === 'legacy' ? 'legacy-sealed' : 'quantum-sealed',
-      revisions: ledger.seals.filter(item => item.payload.memoryId === memory.id).length,
+      title: histories.get(memory.id)?.at(-1)?.title || (typeof memory.topic === 'string' && memory.topic.trim() ? memory.topic : typeof memory.category === 'string' && memory.category.trim() ? memory.category : 'Canonical memory'),
+      origin: histories.get(memory.id)?.[0]?.origin || 'Not verified',
+      revisions: histories.get(memory.id)?.length || 0,
+      history: histories.get(memory.id) || [],
       signedAt: seal?.payload.signedAt };
   });
   const missing = [...sealed.keys()].filter(id => !byId.has(id));
   return { count: byId.size, sealed: findings.filter(item => ['legacy-sealed', 'quantum-sealed'].includes(item.status)).length,
     issues: findings.filter(item => item.status === 'integrity-failed').length + missing.length,
-    findings, missing, ledgerCount: ledger.count };
+    findings, missing, missingFindings: missing.map(memoryId => ({ memoryId, title: histories.get(memoryId)?.at(-1)?.title || 'Missing memory', origin: histories.get(memoryId)?.[0]?.origin || 'Not recorded', status: 'integrity-failed', revisions: histories.get(memoryId)?.length || 0, history: histories.get(memoryId) || [] })), events, ledgerCount: ledger.count };
+}
+
+// Derive journey events from the selected identity's own verified certificate and ledger.
+export function readMemoryJourney(db, anchor) {
+  return lifecycleLock(async () => {
+    const ledger = await verifyMemoryLedger(await db.readMemorySealLedger(anchor.fingerprint), anchor.certificate);
+    return projectVerifiedMemoryHistory(ledger.seals).events;
+  });
 }

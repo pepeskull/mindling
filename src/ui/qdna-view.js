@@ -2,11 +2,13 @@ import { QuantumHelix } from './quantum-helix.js';
 import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.js';
 import { bindLivingIdentity } from './qdna-living-tools.js';
 import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
+import { renderSealDetail, sealLabel } from './memory-seal-detail.js';
 
 export class QdnaView {
   constructor(root, onCheck, signal, { db, activeMindling }) {
     this.root = root;
     this.memorySealDb = db; this.memorySealMindling = activeMindling;
+    this.selectedSealId = null;
     this.find = selector => root.querySelector(selector);
     this.helix = new QuantumHelix(this.find('[data-qdna-helix]'), signal);
     this.focus = this.find('[data-core-focus]');
@@ -62,6 +64,10 @@ export class QdnaView {
     for (const button of root.querySelectorAll('[data-qdna-mode]')) {
       button.addEventListener('click', () => this.setMode(button.dataset.qdnaMode), { signal });
     }
+    for (const button of root.querySelectorAll('[data-qdna-group]')) {
+      button.addEventListener('click', () => this.setMode(({identity:'identity',exchange:'exchange',journey:'timeline'})[button.dataset.qdnaGroup]), { signal });
+    }
+    this.find('[data-seal-memory]').addEventListener('change',event=>{this.selectedSealId=event.target.value;this.renderSelectedSeal();},{signal});
     this.find('[data-qdna-check]').addEventListener('click', event => { this.explicitCheck = true; onCheck(event); }, { signal });
     this.copy.addEventListener('click', async () => {
       const fingerprint = this.fingerprint.textContent;
@@ -106,9 +112,12 @@ export class QdnaView {
     this.helix.setState('idle');
     this.explicitCheck = false;
     this.mode = mode;
+    const group = ['identity','proof'].includes(mode) ? 'identity' : ['timeline','seal'].includes(mode) ? 'journey' : 'exchange';
+    for (const button of this.root.querySelectorAll('[data-qdna-group]')) button.setAttribute('aria-pressed',String(button.dataset.qdnaGroup===group));
+    for (const panel of this.root.querySelectorAll('[data-qdna-group-panel]')) panel.hidden=panel.dataset.qdnaGroupPanel!==group;
     this.root.dataset.coreMode = mode;
-    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal'})[mode];
-    this.find('#qdna-identity-panel').hidden = mode !== 'identity';
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal',share:'Share identity'})[mode];
+    this.find('#qdna-identity-panel').hidden = !['identity','share'].includes(mode);
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     this.find('#qdna-seal-panel').hidden = mode !== 'seal';
     this.memorySealToken = null;
@@ -133,12 +142,24 @@ export class QdnaView {
     this.helix.setTrustedMatch(Boolean(imported && this.importedTrusted));
   }
 
+  openMemorySeal(memoryId = null) {
+    this.selectedSealId = memoryId; this.setMode('seal');
+  }
+
+  renderSelectedSeal() {
+    const host=this.find('[data-seal-detail]');
+    const finding=this.sealFindings?.find(item=>item.memoryId===this.selectedSealId);
+    renderSealDetail(host,finding);host.hidden=!finding;
+  }
+
   refreshMemorySeal() {
     if (this.root.hidden || this.mode !== 'seal') return;
     const panel = this.find('#qdna-seal-panel'), id = this.memorySealMindling();
     const status = panel.querySelector('[data-seal-status]'), stats = panel.querySelector('[data-seal-stats]');
     const token = this.memorySealToken = {};
     stats.replaceChildren(); status.textContent = 'Verifying memory seals…';
+    const select=panel.querySelector('[data-seal-memory]'), detail=panel.querySelector('[data-seal-detail]');
+    select.disabled=true;detail.hidden=true;this.sealFindings=null;
     if (!id) { status.textContent = 'A living identity is required.'; return; }
     inspectMemoryIntegrity(this.memorySealDb, id).then(result => {
       if (this.memorySealToken !== token || this.memorySealMindling() !== id || this.root.hidden || this.mode !== 'seal') return;
@@ -151,6 +172,10 @@ export class QdnaView {
         const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
         title.textContent = label; number.textContent = String(value); card.append(title, number); stats.append(card);
       }
+      this.sealFindings=[...result.findings,...(result.missingFindings||[])];
+      select.replaceChildren(new Option('Select a memory',''),...this.sealFindings.map(item=>new Option(item.title+' · '+sealLabel(item.status),item.memoryId)));
+      if(!this.sealFindings.some(item=>item.memoryId===this.selectedSealId))this.selectedSealId=null;
+      select.value=this.selectedSealId||'';select.disabled=!this.sealFindings.length;this.renderSelectedSeal();
     }).catch(() => {
       if (this.memorySealToken === token && this.mode === 'seal') status.textContent = 'Memory ledger could not be verified. No verified status is shown.';
     });
@@ -177,6 +202,7 @@ export class QdnaView {
     this.localVisual = { state: active ? 'verified' : state, result };
     if (this.mindlingId !== mindlingId) {
       this.explicitCheck = false;
+      this.selectedSealId = null; this.sealFindings = null;
       this.mindlingId = mindlingId;
       this.living.reset();
       this.importedVisual = { state: 'idle' };
@@ -208,7 +234,7 @@ export class QdnaView {
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
     this.living.updateControls();
-    if (this.mode === 'identity') this.syncHelix();
+    if (['identity','share'].includes(this.mode)) this.syncHelix();
   }
 
   download() {
