@@ -121,7 +121,14 @@ export class MindlingDatabase {
             if (!saved && data.life.length) tx.objectStore('settings').put({ id: `life-before-v2:${initial.mind?.id || 'unassigned'}`, records: structuredClone(data.life) });
             tx.objectStore('gameplay').put({ id: 'primary', state: next });
             const archive = mind => {
-              tx.objectStore('memorials').put({ id: `life-v2:${mind.id}`, mindling: structuredClone(mind), life: dashboardLife({ mind }), memories: structuredClone(mind.memories), archivedAt: new Date().toISOString() });
+              const archiveId=`life-v2:${mind.id}`;
+              // Preserve the first final snapshot; later reloads and births cannot rewrite it.
+              if(!data.memorials.some(item=>item.id===archiveId&&item.life?.lifeState==='DECEASED')){
+                const fingerprint=data.meta.find(item=>item.id===qdnaMarker(mind.id))?.fingerprint;
+                const head=id=>data.meta.find(item=>item.id===id)??null;
+                const archiveHeads=fingerprint?{memory:head(memoryHeadId(fingerprint)),development:head(developmentHeadId(fingerprint)),timeline:head(timelineHeadId(fingerprint))}:null;
+                tx.objectStore('memorials').put({ id: archiveId, mindling: structuredClone(mind), life: dashboardLife({ mind }), memories: structuredClone(mind.memories), archivedAt: new Date().toISOString(), archiveHeads });
+              }
               if (mind.life.lifeState === 'DECEASED') recordNeuralLegacy(tx, mind.id, mind.life.deathAt);
             };
             if (initial.mind && next.mind?.id !== initial.mind.id) archive(initial.mind);
@@ -212,6 +219,25 @@ export class MindlingDatabase {
       }
       tx.oncomplete = () => resolve(next);
       tx.onabort = tx.onerror = () => reject(error || tx.error || Error('Gameplay could not be saved'));
+    });
+  }
+  // Public verification projection: never reads the classical identity/private-key store.
+  readLegacyPublicRecord(id) {
+    if(!this.#db)return Promise.reject(Error('Database is not open'));
+    return new Promise((resolve,reject)=>{
+      const tx=this.#db.transaction(['gameplay','memorials','meta','qdnaIdentity'],'readonly');
+      const gameplay=tx.objectStore('gameplay').get('primary');
+      const archives=tx.objectStore('memorials').getAll();
+      const marker=tx.objectStore('meta').get(qdnaMarker(id));
+      const record=tx.objectStore('qdnaIdentity').get(id);
+      tx.oncomplete=()=>{
+        if(gameplay.result?.state?.mind?.id===id&&gameplay.result.state.mind.life.lifeState!=='DECEASED'){reject(Error('A living identity is not a legacy.'));return;}
+        const matches=archives.result.filter(item=>(item.mindling?.mindlingId??item.mindling?.id)===id&&item.life?.lifeState==='DECEASED');
+        const archive=matches.find(item=>item.id==='life-v2:'+id)??(matches.length===1?matches[0]:null);
+        if(!archive){resolve(null);return;}
+        resolve({life:archive.life,memories:archive.memories,archiveHeads:archive.archiveHeads??null,certificate:record.result?.certificate,fingerprint:record.result?.fingerprint,marker:marker.result?.fingerprint});
+      };
+      tx.onabort=()=>reject(tx.error||Error('Legacy archive could not be read.'));
     });
   }
   readQdna(id) { return this.#accessQdna(id); }
@@ -452,7 +478,7 @@ export class MindlingDatabase {
   async #archiveDeceasedMindling({ mindling, life, memories }) {
     if (!this.#db) throw new Error("Database is not open");
     if (life.lifeState !== "DECEASED") throw new Error("Only a deceased Mindling can be archived");
-    const activeStores = STORES.filter(name => !["meta", "memorials", "qdnaIdentity", "qdnaEvents", "qdnaMemorySeals"].includes(name));
+    const activeStores = STORES.filter(name => !["meta", "memorials", "qdnaIdentity", "qdnaEvents", "qdnaMemorySeals", "qdnaDevelopmentSeals"].includes(name));
     return new Promise((resolve, reject) => {
       const transaction = this.#db.transaction([...activeStores, "memorials", "meta", "qdnaEvents"], "readwrite");
       transaction.objectStore("memorials").put({ id: `${mindling.mindlingId}-${life.deathTimestamp}`, mindling: structuredClone(mindling), life: structuredClone(life), memories: structuredClone(memories), archivedAt: new Date().toISOString() });

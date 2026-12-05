@@ -32,11 +32,11 @@ export class EvolutionPreview {
     this.talkAbort=new AbortController();this.events = new EventBus(); this.dashboardOptions = {};
   }
   countdown = new AutomaticNetworkCountdown();
-  async start({ legacyLife = null, legacyPreserved = true } = {}) {
+  async start({ legacyLife = null, legacyPreserved = true, onVerifyLegacy = null } = {}) {
     this.host = document.querySelector('#scene');
     if (!this.host) throw new Error('Dashboard scene container is required');
     this.originalLabel = this.host.getAttribute('aria-label');
-    this.neuralLegacy = new NeuralLegacy({ onRaise: this.beginNewMindling?.bind(this), preserved: legacyPreserved });
+    this.neuralLegacy = new NeuralLegacy({ onRaise: this.beginNewMindling?.bind(this), preserved: legacyPreserved, onVerifyLegacy });
     document.querySelector('#app').classList.add('dashboard-preview');
     document.querySelector('#app').classList.toggle('original-preview-framing', this.originalFraming);
     const memoryViewStore=this.db||this.store;

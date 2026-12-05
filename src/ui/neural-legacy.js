@@ -27,7 +27,12 @@ export class NeuralLegacy {
   #timer;
   visible = false;
 
-  constructor({ onRaise, preserved }) {
+  constructor({ onRaise, preserved, onVerifyLegacy = null }) {
+    this.sealPanel=this.#root.querySelector('[data-legacy-seal]');
+    this.verifyButton=this.sealPanel?.querySelector('[data-verify-legacy]');
+    this.onVerifyLegacy=preserved?onVerifyLegacy:null;
+    if(this.sealPanel)this.sealPanel.hidden=!this.onVerifyLegacy;
+    this.verifyButton?.addEventListener('click',()=>void this.verifyLegacy(),{signal:this.#listeners.signal});
     this.#button.hidden = !onRaise;
     this.#button.disabled = true;
     if (!preserved) {
@@ -51,6 +56,35 @@ export class NeuralLegacy {
 
   enableRaise() { this.#button.disabled = false; }
 
+  resetLegacySeal(){
+    this.sealToken=null;
+    if(!this.sealPanel)return;
+    this.verifyButton.disabled=false;this.sealPanel.dataset.state='idle';
+    this.sealPanel.querySelector('[data-legacy-seal-status]').textContent='Ready to verify';
+    for(const node of this.sealPanel.querySelectorAll('[data-legacy-seal-value]'))node.textContent='—';
+  }
+  async verifyLegacy(){
+    if(!this.visible||!this.onVerifyLegacy||!this.verifyButton||this.verifyButton.disabled)return;
+    const token=this.sealToken={};
+    const active=()=>this.visible&&this.sealToken===token&&!this.#listeners.signal.aborted;
+    const panel=this.sealPanel,status=panel.querySelector('[data-legacy-seal-status]');
+    const set=(key,value)=>{panel.querySelector('[data-legacy-seal-value="'+key+'"]').textContent=value;};
+    this.resetLegacySeal();this.sealToken=token;this.verifyButton.disabled=true;panel.dataset.state='checking';status.textContent='Verifying preserved records…';
+    try{
+      const result=await this.onVerifyLegacy();
+      if(!active())return;
+      const label=state=>state==='verified'?'Verified':state==='failed'?'Verification failed':'Not available';
+      set('identity',label(result.identity));
+      set('memories',result.memory.count==null?'Not available':result.memory.count+' preserved');
+      set('memorySeals',result.memory.state==='verified'?result.memory.verified+' of '+result.memory.count+' verified'+(result.memory.issues?' · '+result.memory.issues+' integrity issue(s)':''):label(result.memory.state));
+      set('development',result.development.state==='verified'?result.development.count+' verified':label(result.development.state));
+      panel.dataset.state=result.outcome;
+      status.textContent=result.outcome==='verified'?'Identity & preserved seals verified':result.outcome==='failed'?'Integrity issue detected':'Some records are not sealed or available';
+      if(result.anchorMismatch)status.textContent='Archived seal history has changed';
+    }catch{if(active()){panel.dataset.state='failed';status.textContent='Legacy verification unavailable';}}
+    finally{if(active())this.verifyButton.disabled=false;}
+  }
+
   show(life, { animate = true } = {}) {
     const birth = Date.parse(life.birthTimestamp), death = Date.parse(life.deathTimestamp);
     const valid = Number.isFinite(birth) && Number.isFinite(death) && birth <= death;
@@ -65,6 +99,7 @@ export class NeuralLegacy {
     });
     if (this.visible) return;
     this.visible = true;
+    this.resetLegacySeal();
     this.#root.querySelector('[data-legacy-error]').hidden = true;
     for (const dialog of this.#app.querySelectorAll('dialog[open]')) dialog.close();
     this.#madeInert = [...this.#app.children].filter(element => element !== this.#root && !element.inert);
@@ -88,6 +123,7 @@ export class NeuralLegacy {
   hide() {
     if (!this.visible) return;
     this.visible = false;
+    this.resetLegacySeal();
     clearTimeout(this.#timer);
     this.#root.hidden = true;
     this.#app.classList.remove('neural-legacy-entering', 'neural-legacy-active');
