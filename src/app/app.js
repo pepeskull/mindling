@@ -22,6 +22,7 @@ import { Onboarding } from '../ui/onboarding.js';
 import { createLocalIdentity } from '../identity/identity.js';
 import { ensureLocalQdna, prepareLocalQdna } from '../identity/qdna-local.js';
 import { adoptTimeline } from '../identity/qdna-timeline.js';
+import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
@@ -41,6 +42,11 @@ export class MindlingApp extends EvolutionPreview {
     this.dashboardOptions = {
       onInput: (text, activity, id) => this.submitInput(text, activity, id),
       onCare: type => this.performCare(type),
+      onMemorySeal: id => {
+        if (this.disposed || this.external?.locked || this.state?.mind?.id !== id || this.state.mind.life.lifeState !== 'ALIVE') throw Error('Memory seal unavailable.');
+        return inspectMemoryIntegrity(this.db, id);
+      },
+      onOpenMemorySeal: () => this.qdnaView?.setMode('seal'),
       onQuantumDnaView: visible => this.qdnaView?.setVisible(visible && this.state.mind?.life.lifeState === 'ALIVE')
     };
   }
@@ -224,6 +230,7 @@ export class MindlingApp extends EvolutionPreview {
     this.host.dataset.stage = String(m.stage);
     this.seed.update({ nodes: m.nodes, synapses: m.synapses, stage:m.stage });
     this.dashboard.render({...dashboardState(m),developmentNow:this.state.now,learningSession:learningSession(this),autonomousStatus:learningEngine(this).status,autonomousReason:learningEngine(this).diagnostics.reason,autonomousTask:learningEngine(this).diagnostics.topic,researchPermissions:researchPermissions(this)});
+    this.qdnaView?.refreshMemorySeal();
     this.events.emit(EVENTS.LIFE_UPDATED, dashboardLife(this.state));
     document.querySelectorAll('.stages li').forEach((row, index) => {
       const current = index + 1 === m.stage;
@@ -253,7 +260,10 @@ export class MindlingApp extends EvolutionPreview {
       .then(async status => {
         if (!status || !isCurrent()) return;
         await adoptTimeline(this.db, mind.id, status).catch(() => {});
-        if (isCurrent()) this.qdnaView.update(status, mind.id);
+        if (isCurrent()) {
+          this.qdnaView.update(status, mind.id);
+          if (status.state === 'verified' && this.state.mind.memories.length) await this.change(s => s, { preserveGameplay: true });
+        }
       })
       .catch(() => {
         if (isCurrent()) this.qdnaView.update({ state: 'error', message: 'Q-DNA unavailable. Try verifying again.' }, mind.id);

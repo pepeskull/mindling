@@ -16,7 +16,7 @@ function stable(value) {
     if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
       throw Error('Memory contains unsupported non-JSON data.');
     }
-    const result = {};
+    const result = Object.create(null);
     for (const key of Object.keys(value).sort()) {
       if (value[key] !== undefined) result[key] = stable(value[key]);
     }
@@ -44,7 +44,7 @@ function payloadOf(value) {
       typeof mindlingId !== 'string' || !mindlingId ||
       typeof memoryId !== 'string' || !memoryId ||
       !Number.isSafeInteger(sequence) || sequence < 1 ||
-      !['legacy', 'created'].includes(classification) ||
+      !['legacy', 'created', 'revised'].includes(classification) ||
       !HASH.test(previous) || !HASH.test(contentDigest) ||
       !Number.isSafeInteger(signedAt) || signedAt < 0) {
     throw Error('Invalid memory seal payload.');
@@ -106,10 +106,14 @@ export async function verifyMemoryLedger({ head, seals }, certificate) {
   }
   const ordered = [...seals].sort((a, b) => a.payload?.sequence - b.payload?.sequence);
   let previous = root;
+  const origins = new Set();
   for (const [index, seal] of ordered.entries()) {
     if (seal.certificate !== certificate || seal.payload?.sequence !== index + 1 ||
         seal.payload?.previous !== previous) throw Error('Memory seal ledger contains a broken link.');
     await verifyMemorySeal(seal);
+    const id = seal.payload.memoryId;
+    if (origins.has(id) !== (seal.payload.classification === 'revised')) throw Error('Invalid memory revision origin.');
+    origins.add(id);
     previous = seal.hash;
   }
   if (head.hash !== previous) throw Error('Memory seal ledger head does not match the records.');
@@ -170,22 +174,34 @@ export async function sealExistingMemory(db, mindlingId, memoryId) {
   }, true);
 }
 
-export async function inspectMemoryIntegrity(db, mindlingId) {
+export function inspectMemoryIntegrity(db, mindlingId) {
+  return lifecycleLock(() => inspectLocked(db, mindlingId));
+}
+
+async function inspectLocked(db, mindlingId) {
   const { record, marker } = await db.readQdna(mindlingId);
   if (!record || marker?.fingerprint !== record.fingerprint) throw Error('Q-DNA identity is unavailable.');
   const ledger = await verifyMemoryLedger(await db.readMemorySealLedger(record.fingerprint), record.certificate);
   const gameplay = await db.get('gameplay', 'primary');
   const current = gameplay?.state?.mind?.id === mindlingId ? gameplay.state.mind.memories : [];
   const byId = new Map(current.map(memory => [memory.id, memory]));
-  const sealed = new Map();
-  for (const item of ledger.seals) sealed.set(item.payload.memoryId, item);
-  const findings = current.map(memory => {
+  const sealed = new Map(), origins = new Map();
+  for (const item of ledger.seals) {
+    const id = item.payload.memoryId;
+    if (!origins.has(id)) origins.set(id, item.payload.classification);
+    sealed.set(id, item);
+  }
+  const findings = [...byId.values()].map(memory => {
     const seal = sealed.get(memory.id);
+    let matches = false;
+    try { matches = !!seal && memorySnapshot(memory) === seal.snapshot; } catch {}
     return { memoryId: memory.id, status: !seal ? 'unsealed' :
-      memorySnapshot(memory) === seal.snapshot ? 'legacy-sealed' : 'integrity-failed' };
+      !matches ? 'integrity-failed' : origins.get(memory.id) === 'legacy' ? 'legacy-sealed' : 'quantum-sealed',
+      revisions: ledger.seals.filter(item => item.payload.memoryId === memory.id).length,
+      signedAt: seal?.payload.signedAt };
   });
   const missing = [...sealed.keys()].filter(id => !byId.has(id));
-  return { count: current.length, sealed: findings.filter(item => item.status === 'legacy-sealed').length,
+  return { count: byId.size, sealed: findings.filter(item => ['legacy-sealed', 'quantum-sealed'].includes(item.status)).length,
     issues: findings.filter(item => item.status === 'integrity-failed').length + missing.length,
     findings, missing, ledgerCount: ledger.count };
 }

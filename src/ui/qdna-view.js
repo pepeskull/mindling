@@ -1,10 +1,12 @@
 import { QuantumHelix } from './quantum-helix.js';
 import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.js';
 import { bindLivingIdentity } from './qdna-living-tools.js';
+import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
 
 export class QdnaView {
   constructor(root, onCheck, signal, { db, activeMindling }) {
     this.root = root;
+    this.memorySealDb = db; this.memorySealMindling = activeMindling;
     this.find = selector => root.querySelector(selector);
     this.helix = new QuantumHelix(this.find('[data-qdna-helix]'), signal);
     this.focus = this.find('[data-core-focus]');
@@ -105,9 +107,12 @@ export class QdnaView {
     this.explicitCheck = false;
     this.mode = mode;
     this.root.dataset.coreMode = mode;
-    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange'})[mode];
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal'})[mode];
     this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
+    this.find('#qdna-seal-panel').hidden = mode !== 'seal';
+    this.memorySealToken = null;
+    if (mode === 'seal') this.refreshMemorySeal();
     for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;
     for (const button of this.root.querySelectorAll('[data-qdna-mode]')) {
       button.setAttribute('aria-pressed', String(mode === button.dataset.qdnaMode));
@@ -128,11 +133,35 @@ export class QdnaView {
     this.helix.setTrustedMatch(Boolean(imported && this.importedTrusted));
   }
 
+  refreshMemorySeal() {
+    if (this.root.hidden || this.mode !== 'seal') return;
+    const panel = this.find('#qdna-seal-panel'), id = this.memorySealMindling();
+    const status = panel.querySelector('[data-seal-status]'), stats = panel.querySelector('[data-seal-stats]');
+    const token = this.memorySealToken = {};
+    stats.replaceChildren(); status.textContent = 'Verifying memory seals…';
+    if (!id) { status.textContent = 'A living identity is required.'; return; }
+    inspectMemoryIntegrity(this.memorySealDb, id).then(result => {
+      if (this.memorySealToken !== token || this.memorySealMindling() !== id || this.root.hidden || this.mode !== 'seal') return;
+      status.textContent = result.issues ? 'Integrity issues detected. Previously sealed data has not been re-approved.' :
+        result.count === result.sealed && result.count ? 'All canonical memories verified.' : 'Unsealed memories are not verified.';
+      const counts = [['Quantum sealed',result.findings.filter(m => m.status === 'quantum-sealed').length],
+        ['Legacy sealed',result.findings.filter(m => m.status === 'legacy-sealed').length],
+        ['Unsealed',result.findings.filter(m => m.status === 'unsealed').length],['Integrity issues',result.issues]];
+      for (const [label,value] of counts) {
+        const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
+        title.textContent = label; number.textContent = String(value); card.append(title, number); stats.append(card);
+      }
+    }).catch(() => {
+      if (this.memorySealToken === token && this.mode === 'seal') status.textContent = 'Memory ledger could not be verified. No verified status is shown.';
+    });
+  }
+
   setVisible(visible) {
     if (!visible) { this.living.hide(); this.setFocus(false); }
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
     if (visible && this.v2Panels.has(this.mode)) this.living.show(this.mode);
+    if (visible) this.refreshMemorySeal(); else this.memorySealToken = null;
   }
 
   progress(step) {

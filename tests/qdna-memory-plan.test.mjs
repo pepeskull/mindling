@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {planMemorySeals} from '../src/identity/qdna-memory-plan.js';
+const snapshot=JSON.stringify;
+const a={id:'a',content:'original'}, b={id:'b',content:'new'};
+const changed={...a,content:'changed'};
+const seal={payload:{memoryId:'a',sequence:1},snapshot:snapshot(a)};
+test('pre-existing records are legacy; new records are created',()=>assert.deepEqual(planMemorySeals([a],[a,b],[],snapshot).map(x=>x.classification),['legacy','created']));
+test('unchanged records need no new seal',()=>assert.deepEqual(planMemorySeals([a],[a],[seal],snapshot),[]));
+test('legitimate reducer transitions produce revisions',()=>assert.deepEqual(planMemorySeals([a],[changed],[seal],snapshot).map(x=>x.classification),['revised']));
+test('already changed records cannot be automatically re-approved',()=>assert.deepEqual(planMemorySeals([changed],[{...changed,content:'newer'}],[seal],snapshot),[]));
+test('legacy batch limit does not suppress new records',()=>assert.deepEqual(planMemorySeals([a],[a,b],[],snapshot,0).map(x=>x.classification),['created']));
+test('duplicate IDs are rejected',()=>assert.throws(()=>planMemorySeals([a],[a,a],[],snapshot),/duplicate/));

@@ -6,7 +6,8 @@ import { energyAt, migrateLocalEnergy } from '../economy/energy.js';
 import { advanceGameplay, migrateGameplay, dashboardLife } from '../app/gameplay-state.js';
 import { loadResearchPermissions, saveResearchPermissions, assertResearchGrant } from '../autonomous/research-permissions.js';
 import { lifecycleLock, localTimelineEvent, timelineHeadId } from '../identity/qdna-lifecycle.js';
-import { memoryHeadId, memorySnapshot } from '../identity/qdna-memory-seal.js';
+import { memoryHeadId, memorySnapshot, createMemorySeal, verifyMemoryLedger } from '../identity/qdna-memory-seal.js';
+import { planMemorySeals } from '../identity/qdna-memory-plan.js';
 
 const DB_NAME = "mindling-db";
 const DB_VERSION = 6;
@@ -81,9 +82,9 @@ export class MindlingDatabase {
   }
   async #changeGameplay(reducer, { identity = null, journal = null, researchGrant=null, qdna = null } = {}) {
     if (!this.#db) throw Error('Database is not open');
-    const names = ['gameplay', 'mindling', 'life', 'identity', 'neurons', 'synapses', 'memories', 'pathways', 'energyJournal', 'memorials', 'settings'];
+    const names = ['gameplay', 'mindling', 'life', 'identity', 'neurons', 'synapses', 'memories', 'pathways', 'energyJournal', 'memorials', 'settings', 'meta', 'qdnaIdentity'];
     return new Promise((resolve, reject) => {
-      const tx = this.#db.transaction([...names, 'meta', 'qdnaEvents', ...(qdna ? ['qdnaIdentity'] : [])], 'readwrite'), data = {};
+      const tx = this.#db.transaction([...names, 'qdnaEvents', 'qdnaMemorySeals'], 'readwrite'), data = {};
       let next, error, pending = names.length;
       for (const name of names) {
         const request = tx.objectStore(name).getAll();
@@ -100,6 +101,15 @@ export class MindlingDatabase {
             next.revision = (initial.revision || 0) + 1;
             if (initial.mind && next.mind?.id !== initial.mind.id && initial.mind.life.lifeState !== 'DECEASED') throw Error('A living identity cannot be replaced.');
             if (next.mind && next.tombstones.some(item => item.id === next.mind.id) && next.mind.life.lifeState !== 'DECEASED') throw Error('A deceased identity cannot be revived.');
+            const persist = (batch = []) => {
+            if (batch.length) {
+              try { assertLivingIdentity(initial, next.mind.id); assertLivingIdentity(next, next.mind.id); } catch { batch = []; }
+              if (batch.length) {
+                const last = batch.at(-1);
+                for (const seal of batch) tx.objectStore('qdnaMemorySeals').add(seal);
+                tx.objectStore('meta').put({ id: memoryHeadId(last.fingerprint), fingerprint: last.fingerprint, count: last.payload.sequence, hash: last.hash });
+              }
+            }
             if (!saved && data.life.length) tx.objectStore('settings').put({ id: `life-before-v2:${initial.mind?.id || 'unassigned'}`, records: structuredClone(data.life) });
             tx.objectStore('gameplay').put({ id: 'primary', state: next });
             const archive = mind => {
@@ -129,6 +139,57 @@ export class MindlingDatabase {
               const cost = energyAt(initial.mind.energy,next.now).remaining - next.mind.energy.remaining;
               tx.objectStore('energyJournal').put({ ...journal, mindlingId: next.mind.id, at: new Date(next.now).toISOString(), energyCost: cost, balanceAfter: next.mind.energy.remaining });
             }
+            };
+            // Only the live, authoritative gameplay transaction may create new/revised seals.
+            // Keep the transaction active during local WebCrypto; no network or other IDB transaction is awaited.
+            const id = next.mind?.id;
+            const record = data.qdnaIdentity.find(item => item.id === id);
+            const marker = data.meta.find(item => item.id === qdnaMarker(id));
+            const signer = data.identity.find(item => item.id === 'mindling:' + id) ??
+              data.identity.find(item => item.id === 'local-identity' && item.mindlingId === id);
+            const safePersist = batch => { try { persist(batch); } catch (caught) { error = caught; tx.abort(); } };
+            if (!saved || !id || initial.mind?.id !== id || initial.mind.life.lifeState !== 'ALIVE' ||
+                next.mind.life.lifeState !== 'ALIVE' || typeof globalThis.navigator?.locks?.request !== 'function' ||
+                !record || record.version !== 1 || marker?.fingerprint !== record.fingerprint || signer?.mindlingId !== id ||
+                !next.mind.memories.length) { persist(); return; }
+            const head = data.meta.find(item => item.id === memoryHeadId(record.fingerprint));
+            const read = tx.objectStore('qdnaMemorySeals').index('fingerprint').getAll(record.fingerprint);
+            read.onsuccess = () => {
+              let plan;
+              try { plan = planMemorySeals(initial.mind.memories, next.mind.memories, read.result, memorySnapshot); }
+              catch { safePersist([]); return; }
+              if (!plan.length) { safePersist([]); return; }
+              let finished = false, cancelled = false, batch = [];
+              const deadline = Date.now() + 15000;
+              const authorized = async () => {
+                if (cancelled || Date.now() >= deadline) throw Error('Memory seal preparation expired.');
+                assertLivingIdentity(initial, id);
+                assertLivingIdentity(next, id);
+              };
+              const pulse = () => {
+                const keep = tx.objectStore('meta').get('schema');
+                keep.onsuccess = () => {
+                  if (finished) safePersist(batch);
+                  else if (Date.now() >= deadline) { cancelled = true; safePersist([]); }
+                  else pulse();
+                };
+              };
+              pulse();
+              void (async () => {
+                await authorized();
+                const ledger = await verifyMemoryLedger({ head, seals: read.result }, record.certificate);
+                let previous = ledger.hash, sequence = ledger.count;
+                const prepared = [];
+                for (const item of plan) {
+                  const seal = await createMemorySeal({ identity: signer, record, ...item,
+                    sequence: ++sequence, previous, assertAuthorized: authorized });
+                  previous = seal.hash;
+                  prepared.push(seal);
+                }
+                await authorized();
+                batch = prepared;
+              })().catch(() => { batch = []; }).finally(() => { finished = true; });
+            };
           } catch (caught) { error = caught; tx.abort(); }
         };
       }
