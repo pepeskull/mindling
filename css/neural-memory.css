@@ -247,3 +247,5 @@
 .seal-revision-receipt{display:flex;align-items:center;gap:9px;padding:8px 0}
 .seal-revision-mark{color:var(--accent);font-size:14px;flex:none}
 .seal-revision-copy{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--text-primary)}
+
+.seal-info>summary svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
