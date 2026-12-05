@@ -24,6 +24,7 @@ import { ensureLocalQdna, prepareLocalQdna } from '../identity/qdna-local.js';
 import { adoptTimeline } from '../identity/qdna-timeline.js';
 import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
 import { inspectDevelopmentSeal } from '../identity/qdna-development-seal.js';
+import { inspectLegacySeal } from '../identity/qdna-legacy-seal.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
@@ -77,7 +78,11 @@ export class MindlingApp extends EvolutionPreview {
         this.state.mind?.life.lifeState === 'ALIVE' ? this.state.mind.id : null
     });
     const legacyLife = this.state.mind?.life.lifeState === 'DECEASED' ? dashboardLife(this.state) : null;
-    await super.start({ legacyLife });
+    await super.start({ legacyLife, onVerifyLegacy: async () => {
+      const mind=this.state?.mind;
+      if(this.disposed||this.external?.locked||mind?.life.lifeState!=='DECEASED')throw Error('Legacy verification unavailable.');
+      return inspectLegacySeal(this.db,mind.id);
+    } });
     if (this.disposed) return;
     this.dashboard.setStorageStatus(true);
     this.topUp = new TopUp(this.paymentClient,this.listeners.signal);

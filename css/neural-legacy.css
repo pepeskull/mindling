@@ -160,3 +160,25 @@
   .neural-legacy-entering > .dashboard-chrome > * { animation: none; }
   .legacy-next button { transition: none; }
 }
+
+/* Q-DNA V2.4 — read-only legacy receipt. */
+.legacy-seal[hidden]{display:none}
+.legacy-seal{margin-top:16px;padding:16px;border-radius:var(--radius);text-align:left;min-width:0}
+.legacy-seal-heading{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.legacy-seal-heading>svg{width:28px;height:28px;flex:none;color:var(--accent)}
+.legacy-seal svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.legacy-seal h2{margin:0;font-size:15px;font-weight:500;color:var(--text-primary)}
+.legacy-seal-heading p{margin:4px 0 0;font-size:11px;color:var(--text-secondary)}
+.legacy-seal[data-state=verified] [data-legacy-seal-status]{color:var(--accent)}
+.legacy-seal[data-state=partial] [data-legacy-seal-status]{color:#d8b987}
+.legacy-seal[data-state=failed] [data-legacy-seal-status]{color:#ef9999}
+.legacy-seal dl{display:grid;gap:8px;margin:12px 0 14px;padding-top:12px;border-top:1px solid var(--border-subtle);font-size:11px}
+.legacy-seal dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.legacy-seal dt{color:var(--text-secondary)}
+.legacy-seal dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0;color:var(--text-primary)}
+.legacy-seal button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:8px;border:1px solid var(--border-hover);border-radius:8px;background:var(--accent-muted);color:var(--accent);cursor:pointer}
+.legacy-seal button svg{width:16px;height:16px}
+.legacy-seal button:disabled{opacity:.6;cursor:wait}
+.legacy-seal-info{font-size:10px;color:var(--text-secondary);margin-top:10px;line-height:1.5}
+.legacy-seal-info summary{cursor:pointer}
+.neural-legacy{scrollbar-width:none}.neural-legacy::-webkit-scrollbar{display:none}
