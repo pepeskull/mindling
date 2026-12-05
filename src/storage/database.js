@@ -6,10 +6,11 @@ import { energyAt, migrateLocalEnergy } from '../economy/energy.js';
 import { advanceGameplay, migrateGameplay, dashboardLife } from '../app/gameplay-state.js';
 import { loadResearchPermissions, saveResearchPermissions, assertResearchGrant } from '../autonomous/research-permissions.js';
 import { lifecycleLock, localTimelineEvent, timelineHeadId } from '../identity/qdna-lifecycle.js';
+import { memoryHeadId, memorySnapshot } from '../identity/qdna-memory-seal.js';
 
 const DB_NAME = "mindling-db";
-const DB_VERSION = 5;
-const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity","qdnaEvents"];
+const DB_VERSION = 6;
+const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity","qdnaEvents","qdnaMemorySeals"];
 const qdnaMarker = id => `qdna:${id}`;
 
 function addQdna(transaction, record) {
@@ -55,6 +56,8 @@ export class MindlingDatabase {
         const timeline = request.transaction.objectStore('qdnaEvents');
         if (!timeline.indexNames.contains('fingerprint')) timeline.createIndex('fingerprint', 'fingerprint');
         if (!timeline.indexNames.contains('kind')) timeline.createIndex('kind', 'kind');
+        const seals = request.transaction.objectStore('qdnaMemorySeals');
+        if (!seals.indexNames.contains('fingerprint')) seals.createIndex('fingerprint', 'fingerprint');
         request.transaction.objectStore("meta").put({ id: "schema", version: DB_VERSION, application: "play-mindling" });
       };
       request.onsuccess = () => { if (abandoned) request.result.close(); else resolve(request.result); };
@@ -153,6 +156,72 @@ export class MindlingDatabase {
       head.onsuccess = events.onsuccess = () => {
         if (head.readyState === 'done' && events.readyState === 'done') finish({ head: head.result, events: events.result });
       };
+    });
+  }
+
+  readMemorySealLedger(fingerprint) {
+    if (!this.#db) return Promise.reject(Error('Database is not open'));
+    return new Promise((resolve, reject) => {
+      const tx = this.#db.transaction(['meta', 'qdnaMemorySeals'], 'readonly');
+      const head = tx.objectStore('meta').get(memoryHeadId(fingerprint));
+      const seals = tx.objectStore('qdnaMemorySeals').index('fingerprint').getAll(fingerprint);
+      let result;
+      head.onsuccess = seals.onsuccess = () => {
+        if (head.readyState === 'done' && seals.readyState === 'done') {
+          result = { head: head.result, seals: seals.result };
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error || Error('Could not read the memory seal ledger.'));
+    });
+  }
+
+  // Caller must hold the Q-DNA lifecycle lock while signing and through commit.
+  // This transaction rechecks the exact stored memory and the ledger head.
+  appendMemorySeal(mindlingId, seal, expectedSnapshot, expectedPrevious) {
+    if (!this.#db) return Promise.reject(Error('Database is not open'));
+    return new Promise((resolve, reject) => {
+      const tx = this.#db.transaction(['gameplay', 'meta', 'qdnaMemorySeals'], 'readwrite');
+      const meta = tx.objectStore('meta');
+      const reads = [tx.objectStore('gameplay').get('primary'),
+        meta.get(qdnaMarker(mindlingId)), meta.get(memoryHeadId(seal.fingerprint))];
+      let pending = reads.length, failure;
+      for (const request of reads) request.onsuccess = () => {
+        if (--pending) return;
+        try {
+          const state = reads[0].result?.state;
+          assertLivingIdentity(state, mindlingId);
+          if (reads[1].result?.fingerprint !== seal.fingerprint ||
+              seal.payload.mindlingId !== mindlingId ||
+              seal.payload.previous !== expectedPrevious ||
+              (reads[2].result?.hash ?? expectedPrevious) !== expectedPrevious ||
+              seal.payload.sequence !== (reads[2].result?.count ?? 0) + 1) {
+            throw Error('Memory sealing identity or ledger changed.');
+          }
+          const current = state.mind.memories.find(memory => memory.id === seal.payload.memoryId);
+          if (!current || memorySnapshot(current) !== expectedSnapshot) {
+            throw Error('Memory changed while the seal was being signed.');
+          }
+          const seals = tx.objectStore('qdnaMemorySeals');
+          const add = () => {
+            seals.add(seal);
+            meta.put({ id: memoryHeadId(seal.fingerprint), fingerprint: seal.fingerprint,
+              hash: seal.hash, count: seal.payload.sequence });
+          };
+          if (reads[2].result) add();
+          else {
+            const count = seals.index('fingerprint').count(seal.fingerprint);
+            count.onsuccess = () => {
+              try {
+                if (count.result) throw Error('Memory seal ledger head is missing.');
+                add();
+              } catch (error) { failure = error; tx.abort(); }
+            };
+          }
+        } catch (error) { failure = error; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(seal);
+      tx.onabort = () => reject(failure || tx.error || Error('Memory seal could not be saved.'));
     });
   }
 
@@ -295,7 +364,7 @@ export class MindlingDatabase {
   async #archiveDeceasedMindling({ mindling, life, memories }) {
     if (!this.#db) throw new Error("Database is not open");
     if (life.lifeState !== "DECEASED") throw new Error("Only a deceased Mindling can be archived");
-    const activeStores = STORES.filter(name => !["meta", "memorials", "qdnaIdentity", "qdnaEvents"].includes(name));
+    const activeStores = STORES.filter(name => !["meta", "memorials", "qdnaIdentity", "qdnaEvents", "qdnaMemorySeals"].includes(name));
     return new Promise((resolve, reject) => {
       const transaction = this.#db.transaction([...activeStores, "memorials", "meta", "qdnaEvents"], "readwrite");
       transaction.objectStore("memorials").put({ id: `${mindling.mindlingId}-${life.deathTimestamp}`, mindling: structuredClone(mindling), life: structuredClone(life), memories: structuredClone(memories), archivedAt: new Date().toISOString() });
