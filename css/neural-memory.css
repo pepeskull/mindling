@@ -215,3 +215,14 @@
 @media(pointer:coarse){
  .research-task-browser :is(button,input,select),.sidebar-tabs button{min-block-size:44px}
 }
+
+/* Q-DNA V2.1: separate row, existing statistics remain unchanged. */
+.neural-memory-view .memory-seal-status{width:100%;display:flex;align-items:center;gap:12px;padding:13px 16px;min-width:0;text-align:left;background:rgba(183,216,209,.025);border:1px solid var(--border-subtle);border-radius:var(--radius);color:var(--text-secondary)}
+.memory-seal-status strong{font-size:12px;font-weight:500;color:var(--text-primary)}
+.memory-seal-status span{font-size:11px;margin-left:auto;text-align:right;overflow-wrap:anywhere}
+.memory-seal-status svg{width:18px;height:18px;flex:none;color:var(--accent)}
+.memory-seal-status[data-tone="verified"] span{color:var(--accent)}
+.memory-seal-status[data-tone="warning"] span{color:#d8b987}
+.memory-seal-status[data-tone="failed"] span{color:#ef9999}
+.neural-memory-view .memory-seal-status:hover{border-color:var(--accent)}
+@media(max-width:600px){.neural-memory-view .memory-seal-status{gap:8px;padding:10px}.memory-seal-status strong,.memory-seal-status span{font-size:10px}}

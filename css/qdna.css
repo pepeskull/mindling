@@ -443,3 +443,5 @@
 @keyframes qdna-elastic { from {opacity:0;transform:translateY(8px) scale(.985)} to {opacity:1;transform:none} }
 @container (max-width:320px) { .qdna-page .qdna-details .qdna-action-card { grid-template-columns:32px minmax(0,1fr) 14px; gap:8px; padding:10px; }.qdna-card-icon{width:32px;height:32px;} }
 @media(prefers-reduced-motion:reduce){.qdna-page .qdna-details [data-wizard-step]{animation:none!important;}}
+
+.qdna-seal-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}.qdna-seal-stats>div{display:grid;gap:9px;min-width:0;border:1px solid var(--border-subtle);border-radius:12px;padding:14px}.qdna-seal-stats span{font-size:11px;color:var(--text-secondary)}.qdna-seal-stats strong{font-size:23px;font-weight:450;color:var(--text-primary)}

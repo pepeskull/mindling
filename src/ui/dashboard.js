@@ -45,7 +45,7 @@ export class Dashboard {
   #onCancelClarification;
   #interaction = null;
 
-  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, readOnly = false, careClock=Date.now } = {}) {
+  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, onMemorySeal=null, onOpenMemorySeal=null, readOnly = false, careClock=Date.now } = {}) {
     for(const node of document.querySelectorAll('[data-activity-mode], [data-input-mode]')){
       const mode=node.dataset.activityMode||node.dataset.inputMode,policy=LIFE_RULES.activity[mode];if(!policy)continue;
       const reward=activityReward(mode),label=`${policy.label}: ${policy.energyCost} Energy · +${reward} XP`;
@@ -56,6 +56,14 @@ export class Dashboard {
     this.stageChip=new StageChip(document.querySelector('[data-life-stage]'));
     this.primaryView='dashboard';
     this.#memoryMap = new NeuralMemoryView(document.querySelector("#memory-view"),{onLearningTask,onMemoryView,onMergeAreas,onConnectMemories,onConnectAreas});
+    if (onMemorySeal && onOpenMemorySeal && !readOnly) {
+      this.onMemorySeal = onMemorySeal;
+      const row = this.memorySealRow = document.createElement('button');
+      row.type = 'button'; row.className = 'memory-seal-status'; row.dataset.tone = 'neutral';
+      row.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg><strong>Quantum Memory Seal</strong><span role="status">Verification pending</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+      document.querySelector('#memory-view .memory-stat-strip').after(row);
+      this.#listen(row, 'click', () => { this.#setPrimaryView('quantum-dna'); onOpenMemorySeal(); });
+    }
     this.#development = new DevelopmentView(document.querySelector("#development-view"));
     this.integration=new IntegrationView(document.querySelector('#network-view'));
     this.#onViewChange = onViewChange;
@@ -190,8 +198,26 @@ export class Dashboard {
 
   #renderMemoryDevelopment() {
     this.#memoryMap.update(this.#state);
+    if (this.primaryView === 'memories') this.refreshMemorySeal();
     this.#development.update(this.#state, this.#life);
     this.integration.update(this.#state);
+  }
+
+  refreshMemorySeal() {
+    const row = this.memorySealRow, id = this.#state?.mindlingId;
+    if (!row || !id || this.locked || this.#legacy) return;
+    const token = this.memorySealToken = {};
+    const label = row.querySelector('span');
+    row.dataset.tone = 'neutral'; label.textContent = 'Verifying memory seals…';
+    Promise.resolve().then(() => this.onMemorySeal(id)).then(result => {
+      if (this.memorySealToken !== token || this.#state?.mindlingId !== id) return;
+      row.dataset.tone = result.issues ? 'failed' : result.count && result.count === result.sealed ? 'verified' : 'neutral';
+      label.textContent = result.issues ? result.issues + ' integrity issue(s) · Inspect seals' :
+        result.sealed + ' of ' + result.count + ' canonical memories sealed';
+    }).catch(() => {
+      if (this.memorySealToken !== token || this.#state?.mindlingId !== id) return;
+      row.dataset.tone = 'warning'; label.textContent = 'Verification required';
+    });
   }
 
   #setPrimaryView(view,record=true) {
@@ -206,6 +232,7 @@ export class Dashboard {
     document.querySelector("#app").classList.toggle("development-mode", development);
     document.querySelector("#memory-view").hidden = !memory;
     this.#memoryMap.setVisible(memory);
+    if (memory) this.refreshMemorySeal(); else this.memorySealToken = null;
     document.querySelector("#app").classList.toggle("memory-mode", memory);
     if (this.onQuantumDnaView) {
       const active = view === 'quantum-dna';
