@@ -68,7 +68,7 @@ export class Dashboard {
     if(onDevelopmentSeal&&onOpenDevelopmentSeal&&!readOnly){
       this.onDevelopmentSeal=onDevelopmentSeal;
       const row=this.developmentSealRow=document.createElement('button');row.type='button';row.className='memory-seal-status development-seal-status';row.dataset.tone='neutral';
-      row.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z M8 12l3 3 5-6"/></svg><strong>Quantum Development Seal</strong><span role="status">Verification pending</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+      row.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg><strong>Quantum Development Seal</strong><span role="status">Verification pending</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
       document.querySelector('#development-view').prepend(row);
       this.#listen(row,'click',()=>{if(!this.locked&&!this.#legacy){this.#setPrimaryView('quantum-dna');onOpenDevelopmentSeal();}});
     }

@@ -20,6 +20,7 @@ export class DevelopmentView {
             <div class="network-cloud-plot"></div>
             <div class="development-network-empty" hidden><p>A network waiting to grow.</p><span>No saved neurons are available yet.</span></div>
           </div>
+          <p class="development-cloud-hint">Drag to rotate · Scroll or pinch to zoom · Double-click to reset</p>
           <div class="development-progression"><dl class="development-metrics" data-development-metrics></dl><div class="development-xp" data-development-xp></div></div>
         </section>
         <section class="development-pathways development-panel" aria-labelledby="pathways-title">
@@ -31,7 +32,7 @@ export class DevelopmentView {
         </section>
       </div>`;
     this.pathways = new AdaptivePathwaysView(root.querySelector('[data-adaptive-pathways]'));
-    this.cloud = new NetworkView(root.querySelector('.network-cloud-plot'));
+    this.cloud = new NetworkView(root.querySelector('.network-cloud-plot'),{interactive:true});
   }
   update(state = {}, life = null) {
     if (this.abort.signal.aborted) return;

@@ -16,7 +16,7 @@ export class QdnaView {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') this.setFocus(false); }, { signal });
     for (const button of root.querySelectorAll('[data-camera]')) button.addEventListener('click', async () => {
       const status = this.find('[data-camera-status]');
-      try { await this.helix.ready; if (signal.aborted || root.hidden) return; const action = button.dataset.camera; if (action === 'capture') await this.helix.capture(); else if (action === 'pause') { const paused = this.helix.togglePause(); button.textContent = paused ? 'Resume' : 'Pause'; button.setAttribute('aria-pressed', String(paused)); } else this.helix.cameraAction(action); status.textContent = ''; } catch (error) { status.textContent = error.message; }
+      try { await this.helix.ready; if (signal.aborted || root.hidden) return; const action = button.dataset.camera; this.helix.cameraAction(action); status.textContent = ''; } catch (error) { status.textContent = error.message; }
     }, { signal });
     this.fingerprint = this.find('#qdna-fingerprint');
     this.feedback = this.find('[data-qdna-feedback]');
