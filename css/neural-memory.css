@@ -235,3 +235,15 @@
 /* Keep the existing Memory scroll containers functional without visible tracks. */
 .neural-memory-view,.neural-memory-view *{scrollbar-width:none}
 .neural-memory-view::-webkit-scrollbar,.neural-memory-view *::-webkit-scrollbar{display:none}
+
+/* Simplified memory receipts, shared by Memory and Quantum DNA. */
+.seal-detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.seal-info{position:relative;flex:none;margin:0;color:var(--text-secondary)}
+.seal-info>summary{list-style:none;cursor:pointer;display:grid;place-items:center;width:22px;height:22px;font-size:16px;line-height:1;border-radius:5px;color:var(--text-secondary)}
+.seal-info>summary::-webkit-details-marker{display:none}
+.seal-info>summary:hover,.seal-info[open]>summary{color:var(--accent);background:var(--accent-muted)}
+.seal-info>summary:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+.seal-info-copy{position:absolute;z-index:5;right:0;top:calc(100% + 6px);width:min(230px,60vw);box-sizing:border-box;margin:0;padding:12px;background:var(--surface-deep);border:1px solid var(--border-hover);border-radius:8px;font-size:11px;line-height:1.55;color:var(--text-secondary);overflow-wrap:anywhere;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.seal-revision-receipt{display:flex;align-items:center;gap:9px;padding:8px 0}
+.seal-revision-mark{color:var(--accent);font-size:14px;flex:none}
+.seal-revision-copy{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--text-primary)}

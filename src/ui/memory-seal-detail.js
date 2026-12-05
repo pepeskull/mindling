@@ -12,38 +12,45 @@ export function renderSealDetail(host,finding) {
   const oldHistory=host.querySelector('.seal-revisions');
   const wasOpen=sameMemory&&oldHistory?.open;
   const oldRevision=sameMemory?oldHistory?.querySelector('select')?.value:null;
-  const oldDigest=sameMemory&&host.querySelector('.seal-revision-receipt details')?.open;
+  const wasInfoOpen=sameMemory&&host.querySelector('.seal-info')?.open;
   host.sealRenderKey=key;host.sealMemoryId=finding?.memoryId;
   host.replaceChildren();
   if(!finding){host.append(node('p','Verification required.','seal-detail-note'));return;}
   const heading=node('strong',sealLabel(finding.status),'seal-detail-heading');
   heading.dataset.tone=finding.status;
-  host.append(heading);
+  const header=node('div',undefined,'seal-detail-header');
+  const info=node('details',undefined,'seal-info');
+  const infoToggle=node('summary','ⓘ');infoToggle.setAttribute('aria-label','About memory seals');
+  info.append(infoToggle,node('p',"Seals verify integrity and origin, not factual accuracy. Signing times are self-reported. Legacy seals attest to the stored memory at sealing time, not its original creation date.",'seal-info-copy'));info.open=Boolean(wasInfoOpen);
+  header.append(heading,info);host.append(header);
   const fields=node('dl',undefined,'seal-detail-facts');
   const verified=['quantum-sealed','legacy-sealed'].includes(finding.status);
   const field=(label,value)=>{const row=node('div');row.append(node('dt',label),node('dd',value));fields.append(row);};
   field('Origin',displayMemoryOrigin(finding.origin));
   field('Integrity',verified?'Verified':finding.status==='integrity-failed'?'Current record missing or changed':'Not verified');
-  field('Signatures',finding.history?.length?'2 of 2 valid per saved seal':'No verified seal');
+  field('Signatures',finding.history?.length?'2 of 2 valid':'No verified seal');
   field('Revision',finding.revisions?String(finding.revisions).padStart(2,'0'):'—');
   host.append(fields);
   if(!finding.history?.length)return;
-  if(finding.history[0].classification==='legacy')host.append(node('p','Legacy origin: attested at sealing time, not original creation.','seal-detail-note'));
   const detail=node('details',undefined,'seal-revisions');
   detail.append(node('summary','Memory history ('+finding.history.length+')'));
   const select=node('select');select.setAttribute('aria-label','Signed memory revision');
   for(const revision of [...finding.history].reverse()){
-    const option=node('option','Revision '+String(revision.number).padStart(2,'0')+' · '+revision.classification);
+    const option=node('option','Revision '+String(revision.number).padStart(2,'0'));
     option.value=String(revision.number);select.append(option);
   }
   const receipt=node('div',undefined,'seal-revision-receipt');
   const draw=()=>{
     const r=finding.history.find(x=>String(x.number)===select.value);if(!r)return;
-    receipt.replaceChildren(node('small',new Date(r.signedAt).toLocaleString()+' · Self-reported signing time'));
-    const digest=node('details');digest.append(node('summary','SHA-384 digest'),node('code',r.contentDigest));receipt.append(digest);
+    const labels={created:'Memory created',revised:'Memory evolved',legacy:'Existing memory sealed'};
+    const label=Object.prototype.hasOwnProperty.call(labels,r.classification)?labels[r.classification]:'Memory sealed';
+    const date=new Date(r.signedAt);
+    const mark=node('span','✓','seal-revision-mark');mark.setAttribute('aria-hidden','true');
+    const copy=node('div',undefined,'seal-revision-copy');
+    copy.append(node('span',label),node('small',Number.isFinite(date.getTime())?date.toLocaleString():'Date not recorded'));
+    receipt.replaceChildren(mark,copy);
   };
   if(oldRevision&&[...select.options].some(o=>o.value===oldRevision))select.value=oldRevision;
   detail.open=Boolean(wasOpen);select.addEventListener('change',draw);detail.append(select,receipt);draw();
-  if(oldDigest)receipt.querySelector('details').open=true;
   host.append(detail);
 }
