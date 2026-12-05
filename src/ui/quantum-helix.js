@@ -1,5 +1,6 @@
 // Original DNA scene by Yoichi Kobayashi (MIT). Adapted for a panel lifecycle.
 import { QuantumHelix as CanvasFallback } from './quantum-helix-fallback.js';
+import { verificationFlow } from './quantum-verification-flow.js';
 export class QuantumHelix {
  constructor(canvas,signal){
   this.canvas=canvas;this.signal=signal;this.state='idle';this.tint=0;this.visible=false;this.frame=null;this.motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,11 +39,11 @@ export class QuantumHelix {
   this.renderer.setSize(w,h,false);this.target.setSize(w,h);this.post.resize(w,h);this.sync();
  }
  setVisible(v){this.visible=v;if(this.fallback)return this.fallback.setVisible(v);if(!this.observer)return;if(v){this.observer.observe(this.canvas);this.resize();}else{this.observer.disconnect();this.sync();}}
- setState(state,results={}){if(state==='verified'&&this.state!=='verified')this.tintUntil=performance.now()+3000; if(state!=='verified')this.tintUntil=0;this.state=state;this.results=results;this.canvas.dataset.phase=state;if(this.fallback)return this.fallback.setState(state,results);if(state!=='verified')this.setTrustedMatch(false);this.sync();}
+ setState(state,results={}){if(state==='verified'&&this.state!=='verified')this.flowStarted=performance.now(); if(state!=='verified')this.flowStarted=null;this.state=state;this.results=results;this.canvas.dataset.phase=state;if(this.fallback)return this.fallback.setState(state,results);if(state!=='verified')this.setTrustedMatch(false);this.sync();}
  setTrustedMatch(v){if(this.fallback)return this.fallback.setTrustedMatch(v);this.canvas.toggleAttribute('data-trusted-match',Boolean(v&&this.state==='verified'));}
  verificationStep(step){if(this.fallback)return this.fallback.verificationStep(step);this.canvas.dataset.phase=step.phase;}
  sync(){if(!this.renderer||!this.post)return;const ready=this.visible&&!document.hidden&&!this.lost&&!this.signal.aborted&&this.canvas.width>0&&this.canvas.height>0;if(!ready||this.motion.matches||this.paused){cancelAnimationFrame(this.frame);this.frame=null;this.last=null;this.canvas.dataset.motion=ready?'still':'paused';if(ready)this.paint(0,true);return;}this.canvas.dataset.motion='running';if(this.frame===null)this.frame=requestAnimationFrame(this.tick);}
  tick=now=>{this.frame=requestAnimationFrame(this.tick);const dt=this.last==null?0:Math.min(.05,(now-this.last)/1000);this.last=now;this.paint(dt,false);};
- paint(dt,still){this.tint+=( (this.state==='verified'&&performance.now()<this.tintUntil?.85:0)-this.tint)*(still?1:1-Math.exp(-dt*3));this.post.uniforms.verificationTint.value=this.tint;this.dna.render(dt);this.post.render(dt);this.renderer.setRenderTarget(this.target);this.renderer.render(this.scene,this.camera);this.renderer.setRenderTarget(null);this.renderer.render(this.scenePE,this.cameraPE);}
+ paint(dt,still){const flow=verificationFlow(this.state==='verified'&&this.flowStarted!=null?(performance.now()-this.flowStarted)/1000:-1,still);this.dna.material.uniforms.flowProgress.value=flow.progress;this.dna.material.uniforms.flowStrength.value=flow.strength;this.dna.material.uniforms.flowPulse.value=flow.pulse;this.post.uniforms.verificationTint.value=0;this.dna.render(dt);this.post.render(dt);this.renderer.setRenderTarget(this.target);this.renderer.render(this.scene,this.camera);this.renderer.setRenderTarget(null);this.renderer.render(this.scenePE,this.cameraPE);}
  dispose(){cancelAnimationFrame(this.frame);this.frame=null;this.observer?.disconnect();this.dna?.geometry.dispose();this.dna?.material.dispose();this.post?.obj.geometry.dispose();this.post?.obj.material.dispose();this.target?.dispose();this.renderer?.dispose();}
 }

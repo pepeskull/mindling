@@ -1,6 +1,19 @@
+export function displayMemoryOrigin(value){
+  const key=typeof value==='string'?value.trim().toLowerCase():'';
+  const labels={teach:'Teach',teaching:'Teach',deep:'Deep Learning','deep-learning':'Deep Learning',deep_learning:'Deep Learning',autonomous:'Autonomous Learning','autonomous-learning':'Autonomous Learning',autonomous_learning:'Autonomous Learning',research:'Research',talk:'Talk',conversation:'Talk',manual:'Manual'};
+  return Object.prototype.hasOwnProperty.call(labels,key)?labels[key]:'Not recorded';
+}
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export const sealLabel=status=>({'quantum-sealed':'Quantum Sealed','legacy-sealed':'Legacy Sealed','unsealed':'Unsealed','integrity-failed':'Integrity Failed'})[status]||'Verification required';
 export function renderSealDetail(host,finding) {
+  const key=JSON.stringify(finding?[finding.memoryId,finding.status,displayMemoryOrigin(finding.origin),finding.revisions,finding.history?.map(r=>[r.number,r.classification,r.signedAt,r.contentDigest])]:null);
+  if(host.sealRenderKey===key&&host.childElementCount)return;
+  const sameMemory=Boolean(finding&&host.sealMemoryId===finding.memoryId);
+  const oldHistory=host.querySelector('.seal-revisions');
+  const wasOpen=sameMemory&&oldHistory?.open;
+  const oldRevision=sameMemory?oldHistory?.querySelector('select')?.value:null;
+  const oldDigest=sameMemory&&host.querySelector('.seal-revision-receipt details')?.open;
+  host.sealRenderKey=key;host.sealMemoryId=finding?.memoryId;
   host.replaceChildren();
   if(!finding){host.append(node('p','Verification required.','seal-detail-note'));return;}
   const heading=node('strong',sealLabel(finding.status),'seal-detail-heading');
@@ -9,7 +22,7 @@ export function renderSealDetail(host,finding) {
   const fields=node('dl',undefined,'seal-detail-facts');
   const verified=['quantum-sealed','legacy-sealed'].includes(finding.status);
   const field=(label,value)=>{const row=node('div');row.append(node('dt',label),node('dd',value));fields.append(row);};
-  field('Origin',finding.origin||'Not recorded');
+  field('Origin',displayMemoryOrigin(finding.origin));
   field('Integrity',verified?'Verified':finding.status==='integrity-failed'?'Current record missing or changed':'Not verified');
   field('Signatures',finding.history?.length?'2 of 2 valid per saved seal':'No verified seal');
   field('Revision',finding.revisions?String(finding.revisions).padStart(2,'0'):'—');
@@ -26,9 +39,11 @@ export function renderSealDetail(host,finding) {
   const receipt=node('div',undefined,'seal-revision-receipt');
   const draw=()=>{
     const r=finding.history.find(x=>String(x.number)===select.value);if(!r)return;
-    receipt.replaceChildren(node('small',new Date(r.signedAt).toLocaleString()+' · Self-reported signing time'),
-      node('p',r.content,'seal-revision-content'));
+    receipt.replaceChildren(node('small',new Date(r.signedAt).toLocaleString()+' · Self-reported signing time'));
     const digest=node('details');digest.append(node('summary','SHA-384 digest'),node('code',r.contentDigest));receipt.append(digest);
   };
-  select.addEventListener('change',draw);detail.append(select,receipt);draw();host.append(detail);
+  if(oldRevision&&[...select.options].some(o=>o.value===oldRevision))select.value=oldRevision;
+  detail.open=Boolean(wasOpen);select.addEventListener('change',draw);detail.append(select,receipt);draw();
+  if(oldDigest)receipt.querySelector('details').open=true;
+  host.append(detail);
 }

@@ -208,8 +208,10 @@ export class Dashboard {
     if (!row || !id || this.locked || this.#legacy) return;
     const token = this.memorySealToken = {};
     const label = row.querySelector('span');
-    row.dataset.tone = 'neutral'; label.textContent = 'Verifying memory seals…';
-    this.#memoryMap.setSealFindings(null,id);
+    if(this.sealDisplayIdentity!==id){
+      this.sealDisplayIdentity=id;row.dataset.tone='neutral';label.textContent='Verifying memory seals…';
+      this.#memoryMap.setSealFindings(null,id);
+    }
     Promise.resolve().then(() => this.onMemorySeal(id)).then(result => {
       if (this.memorySealToken !== token || this.#state?.mindlingId !== id) return;
       this.#memoryMap.setSealFindings(result.findings,id);
@@ -218,6 +220,7 @@ export class Dashboard {
         result.sealed + ' of ' + result.count + ' canonical memories sealed';
     }).catch(() => {
       if (this.memorySealToken !== token || this.#state?.mindlingId !== id) return;
+      this.#memoryMap.setSealFindings(null,id);
       row.dataset.tone = 'warning'; label.textContent = 'Verification required';
     });
   }
