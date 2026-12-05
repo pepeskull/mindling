@@ -1,3 +1,4 @@
+import { renderSealDetail } from '../ui/memory-seal-detail.js';
 import {displayMemoryStrength} from './evolution-policy.js';
 import {areaPairVisualState} from '../semantic/area-pair-contract.js';
 import {mergeProposal,commitHierarchy} from './knowledge-hierarchy.js';
@@ -21,7 +22,8 @@ const taskStatusTone={Completed:'success',Exploring:'active',Paused:'attention',
 
 
 export class NeuralMemoryView {
-  constructor(root,{onLearningTask=null,onMergeAreas=null,onConnectMemories=null,onConnectAreas=null,onMemoryView=null}={}){
+  constructor(root,{onLearningTask=null,onMergeAreas=null,onConnectMemories=null,onConnectAreas=null,onMemoryView=null,onOpenMemorySeal=null}={}){
+    this.onOpenMemorySeal=onOpenMemorySeal;this.sealFindings=null;this.sealIdentity=null;
     this.onConnectAreas=onConnectAreas;this.onConnectMemories=onConnectMemories;this.connectionBusy=false;this.onLearningTask=onLearningTask;this.onMergeAreas=onMergeAreas;this.onMemoryView=onMemoryView;this.taskQuery='';this.taskFilter='all';this.taskPage=0;this.savedPositions={};this.memoryOffsets={};this.viewRevision=0;this.saveChain=Promise.resolve();
     this.state=null;this.positions=new Map();this.colors=new Map();this.taskNodes=new Map();this.root=root;this.visible=false;this.autoFit=true;this.dirty=true;this.frame=null;this.selected=null;this.hover=null;this.area='all';this.query='';this.page=0;this.zoom=1;this.pan={x:0,y:0};this.abort=new AbortController();this.generation=0;
     root.innerHTML=`<div class="memory-stat-header"><div class="memory-stat-strip" aria-label="Memory statistics"></div></div>
@@ -209,6 +211,12 @@ export class NeuralMemoryView {
     }
     ctx.globalAlpha=1;this.startFlow();
   }
+  setSealFindings(findings,id){this.sealFindings=findings;this.sealIdentity=id;this.renderSelectedSeal();}
+  renderSelectedSeal(){
+    const panel=this.root.querySelector('[data-memory-seal-detail]');if(!panel)return;
+    const finding=this.sealIdentity===this.state?.mindlingId?this.sealFindings?.find(item=>item.memoryId===panel.dataset.memorySealDetail):null;
+    const content=panel.querySelector('[data-memory-seal-content]');renderSealDetail(content,finding);
+  }
   renderInspector(){const host=this.root.querySelector('.memory-inspector-content'),title=this.root.querySelector('#memory-inspector-title'),node=this.positions?.get(this.selected)||this.taskNodes?.get(this.selected);host.replaceChildren();
     if(!node){title.textContent='Follow a thought.';host.append(el('p','Select a memory to see what it holds, how it has grown, and where it connects.'));return;}
     if(node.kind==='research'){title.textContent=node.root?'Learning task':node.label;renderTaskInspector(host,node,{onAction:this.onLearningTask,refresh:()=>this.renderInspector(),memories:this.graph.memories});return;}
@@ -233,6 +241,7 @@ export class NeuralMemoryView {
     const dl=el('dl',undefined,'inspector-facts');const field=(name,value)=>{const row=el('div');row.append(el('dt',name),el('dd',value));dl.append(row);};
     field('Knowledge area',node.areaPath?.join(' › ')||label.subtitle);if(label.topic&&label.topic!==label.title)field('Topic',label.topic);
     field('Strength',displayMemoryStrength(memory.strength));field('Activations',Number.isSafeInteger(memory.activations)&&memory.activations>=0?String(memory.activations):'Not recorded');host.append(dl);
+    if(this.onOpenMemorySeal){const panel=el('section',undefined,'memory-seal-detail');panel.dataset.memorySealDetail=memory.id;panel.append(el('h4','Quantum Memory Seal'));const detail=el('div');detail.dataset.memorySealContent='';panel.append(detail);const open=el('button','Inspect seal →','memory-seal-open');open.type='button';open.addEventListener('click',()=>this.onOpenMemorySeal(memory.id));panel.append(open);host.append(panel);this.renderSelectedSeal();}
     const related=this.graph.edges.filter(edge=>edge.kind!=='hierarchy'&&(edge.from===node.id||edge.to===node.id)),seen=new Set();
     if(related.length){host.append(el('h4','Connected memories'));for(const edge of related){const id=edge.from===node.id?edge.to:edge.from;if(seen.has(id))continue;seen.add(id);const target=byId.get(id);if(target?.kind==='memory')host.append(memoryButton(target));}}
   }

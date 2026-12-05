@@ -160,14 +160,26 @@
           <header class="qdna-heading"><p class="qdna-eyebrow">02 / QUANTUM STRUCTURE</p><h2 data-core-title>Living identity</h2><button type="button" data-core-focus aria-pressed="false">Focus</button></header>
           <div class="qdna-visual"><canvas data-qdna-helix aria-hidden="true"></canvas></div>
 <div class="qdna-core-controls" role="group" aria-label="DNA camera"><button type="button" data-camera="in" aria-label="Zoom in">＋</button><button type="button" data-camera="out" aria-label="Zoom out">−</button><button type="button" data-camera="reset">Reset view</button><button type="button" data-camera="pause" aria-pressed="false">Pause</button><button type="button" data-camera="capture">Capture</button></div><p class="qdna-note qdna-core-hint">Drag to explore · Scroll to zoom</p><p data-camera-status role="status" class="qdna-note"></p>
-<aside class="qdna-workspace-nav glass-panel"><p class="qdna-eyebrow">QUANTUM CORE</p><div class="qdna-switch" role="group" aria-label="Quantum DNA view">
-              <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">Inspect</button>
-              <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
-            </div><nav class="qdna-v2-nav" aria-label="Living identity">
-            <button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof">Authenticate</button>
-            <button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign">Sign</button>
-            <button type="button" data-qdna-mode="exchange" aria-pressed="false" aria-controls="qdna-exchange-panel">Exchange</button><button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline">History</button><button type="button" data-qdna-mode="seal" aria-pressed="false" aria-controls="qdna-seal-panel">Seal</button>
-          </nav></aside>
+<aside class="qdna-workspace-nav glass-panel"><p class="qdna-eyebrow">QUANTUM CORE</p>
+  <div class="qdna-switch qdna-main-nav" role="group" aria-label="Quantum DNA sections">
+    <button type="button" data-qdna-group="identity" aria-pressed="true" aria-controls="qdna-nav-identity">Identity</button>
+    <button type="button" data-qdna-group="exchange" aria-pressed="false" aria-controls="qdna-nav-exchange">Exchange</button>
+    <button type="button" data-qdna-group="journey" aria-pressed="false" aria-controls="qdna-nav-journey">Journey</button>
+  </div>
+  <nav class="qdna-v2-nav" id="qdna-nav-identity" data-qdna-group-panel="identity" aria-label="Identity tools">
+    <button type="button" data-qdna-mode="identity" aria-pressed="true" aria-controls="qdna-identity-panel">Inspect</button>
+    <button type="button" data-qdna-mode="proof" aria-pressed="false" aria-controls="qdna-proof">Authenticate</button>
+  </nav>
+  <nav class="qdna-v2-nav" id="qdna-nav-exchange" data-qdna-group-panel="exchange" aria-label="Exchange tools" hidden>
+    <button type="button" data-qdna-mode="sign" aria-pressed="false" aria-controls="qdna-sign">Sign</button>
+    <button type="button" data-qdna-mode="exchange" aria-pressed="false" aria-controls="qdna-exchange-panel">Verify</button>
+    <button type="button" data-qdna-mode="share" aria-pressed="false" aria-controls="qdna-identity-panel">Share</button>
+    <button type="button" data-qdna-mode="certificate" aria-pressed="false" aria-controls="qdna-certificate-panel" hidden>Imported</button>
+  </nav>
+  <nav class="qdna-v2-nav" id="qdna-nav-journey" data-qdna-group-panel="journey" aria-label="Journey tools" hidden>
+    <button type="button" data-qdna-mode="timeline" aria-pressed="false" aria-controls="qdna-timeline">Timeline</button>
+    <button type="button" data-qdna-mode="seal" aria-pressed="false" aria-controls="qdna-seal-panel">Memory Seal</button>
+  </nav></aside>
         </div>
         <div class="qdna-details glass-panel" data-certificate-verifier>
           <p class="qdna-eyebrow">03 / IDENTITY TOOLS</p><div class="qdna-toolbar" hidden><details class="qdna-trust qdna-external"><summary>External certificate</summary>
@@ -238,7 +250,7 @@
             <p class="qdna-note" data-v2-unavailable hidden>Signing requires a verified living identity and cross-tab locks.</p>
             <div data-v2-panel="sign"></div>
           </section>
-          <section id="qdna-exchange-panel" class="qdna-v2-panel" hidden aria-label="Quantum Exchange"><h2>Quantum Exchange</h2><p class="qdna-note">Connect identities beyond your Mindling.</p><div data-exchange-options class="qdna-wizard-options"></div><div data-exchange-work></div><p class="qdna-privacy">Private keys never leave your device.</p></section><section id="qdna-seal-panel" class="qdna-v2-panel" aria-label="Quantum Memory Seal" hidden><h2>Quantum Memory Seal</h2><p class="qdna-note" data-seal-status role="status">Verification pending</p><div class="qdna-seal-stats" data-seal-stats></div><p class="qdna-privacy">Legacy seals attest to the stored memory at sealing time, not its original creation date. Seals verify integrity and origin, not factual accuracy.</p></section><section id="qdna-timeline" class="qdna-v2-panel" data-v2-panel="timeline" aria-label="Quantum Timeline" hidden></section>
+          <section id="qdna-exchange-panel" class="qdna-v2-panel" hidden aria-label="Quantum Exchange"><h2>Quantum Exchange</h2><p class="qdna-note">Connect identities beyond your Mindling.</p><div data-exchange-options class="qdna-wizard-options"></div><div data-exchange-work></div><p class="qdna-privacy">Private keys never leave your device.</p></section><section id="qdna-seal-panel" class="qdna-v2-panel" aria-label="Quantum Memory Seal" hidden><h2>Quantum Memory Seal</h2><p class="qdna-note" data-seal-status role="status">Verification pending</p><div class="qdna-seal-stats" data-seal-stats></div><div class="qdna-memory-evolution"><h3>Memory Evolution</h3><label>Inspect a memory<select data-seal-memory disabled><option value="">Select a memory</option></select></label><div class="memory-seal-detail" data-seal-detail hidden></div></div><p class="qdna-privacy">Legacy seals attest to the stored memory at sealing time, not its original creation date. Seals verify integrity and origin, not factual accuracy.</p></section><section id="qdna-timeline" class="qdna-v2-panel" data-v2-panel="timeline" aria-label="Quantum Timeline" hidden></section>
         </div>
       </div>
     </main>
