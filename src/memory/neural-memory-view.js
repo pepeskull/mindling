@@ -1,4 +1,5 @@
 import { renderSealDetail } from '../ui/memory-seal-detail.js';
+import {verifyReceivedOrigin} from '../network/agent-knowledge-policy.js';
 import {displayMemoryStrength} from './evolution-policy.js';
 import {areaPairVisualState} from '../semantic/area-pair-contract.js';
 import {mergeProposal,commitHierarchy} from './knowledge-hierarchy.js';
@@ -240,6 +241,11 @@ export class NeuralMemoryView {
     host.append(el('span',node.historical?'Historical memory':'Current memory',`memory-status-chip ${node.historical?'historical':''}`));
     const dl=el('dl',undefined,'inspector-facts');const field=(name,value)=>{const row=el('div');row.append(el('dt',name),el('dd',value));dl.append(row);};
     field('Knowledge area',node.areaPath?.join(' › ')||label.subtitle);if(label.topic&&label.topic!==label.title)field('Topic',label.topic);
+    if(memory.exchangeOrigin){
+      field('Received from',memory.exchangeOrigin.mindlingId||'Agent Mind');field('Claim status','Not independently verified');
+      const origin=el('p','Verifying origin signatures…','agent-memory-origin');host.append(origin);
+      void verifyReceivedOrigin(memory).then(result=>{if(origin.isConnected)origin.textContent=result?.valid?(result.contentMatches?'Original Q-DNA proof verified':'Original Q-DNA proof verified · local content revised'):'Origin proof failed verification';});
+    }
     field('Strength',displayMemoryStrength(memory.strength));field('Activations',Number.isSafeInteger(memory.activations)&&memory.activations>=0?String(memory.activations):'Not recorded');host.append(dl);
     if(this.onOpenMemorySeal){if(previousSeal&&previousSeal.dataset.memorySealDetail===memory.id&&this.sealIdentity===this.state?.mindlingId){host.append(previousSeal);this.renderSelectedSeal();}else{const panel=el('section',undefined,'memory-seal-detail');panel.dataset.memorySealDetail=memory.id;panel.append(el('h4','Quantum Memory Seal'));const detail=el('div');detail.dataset.memorySealContent='';panel.append(detail);const open=el('button','Inspect seal →','memory-seal-open');open.type='button';open.addEventListener('click',()=>this.onOpenMemorySeal(memory.id));panel.append(open);host.append(panel);this.renderSelectedSeal();}}
     const related=this.graph.edges.filter(edge=>edge.kind!=='hierarchy'&&(edge.from===node.id||edge.to===node.id)),seen=new Set();

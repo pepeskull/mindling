@@ -1,6 +1,6 @@
 export function displayMemoryOrigin(value){
   const key=typeof value==='string'?value.trim().toLowerCase():'';
-  const labels={teach:'Teach',teaching:'Teach',deep:'Deep Learning','deep-learning':'Deep Learning',deep_learning:'Deep Learning',autonomous:'Autonomous Learning','autonomous-learning':'Autonomous Learning',autonomous_learning:'Autonomous Learning',research:'Research',talk:'Talk',conversation:'Talk',manual:'Manual'};
+  const labels={teach:'Teach',teaching:'Teach',deep:'Deep Learning','deep-learning':'Deep Learning',deep_learning:'Deep Learning',autonomous:'Autonomous Learning','autonomous-learning':'Autonomous Learning',autonomous_learning:'Autonomous Learning',research:'Research',talk:'Talk',conversation:'Talk',manual:'Manual',agent_exchange:'Agent Exchange',sandbox_fixture:'Sandbox Fixture'};
   return Object.prototype.hasOwnProperty.call(labels,key)?labels[key]:'Not recorded';
 }
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};

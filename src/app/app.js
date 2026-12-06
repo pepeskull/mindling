@@ -29,6 +29,7 @@ import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { localNetworkStatus } from '../network/agent-network-runtime.js';
 import { AgentDiscovery } from '../network/agent-discovery.js';
+import {bindKnowledgePanel} from '../ui/agent-knowledge-view.js';
 import {messageText} from '../network/agent-conversation.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
@@ -39,7 +40,7 @@ export class MindlingApp extends EvolutionPreview {
     this.db = new MindlingDatabase(); this.listeners = new AbortController();
     this.liveAgentNetwork = true;
     this.agentNetworkStatus = localNetworkStatus(null,null);
-    this.agentDiscovery = new AgentDiscovery(this.db,()=>this.renderDiscovery());
+    this.agentDiscovery = new AgentDiscovery(this.db,()=>this.renderDiscovery(),{onKnowledge:()=>{if(!this.disposed&&!this.external?.locked)void this.refreshState();}});
     this.timeline.network.configure(1,[]);
     this.paymentClient = new PaymentClient(this);
     // Keep cognition available internally without mounting a training interface.
@@ -94,6 +95,7 @@ export class MindlingApp extends EvolutionPreview {
       return inspectLegacySeal(this.db,mind.id);
     } });
     if (this.disposed) return;
+    this.knowledgePanel=bindKnowledgePanel(this,this.listeners.signal);
     this.dashboard.setStorageStatus(true);
     this.topUp = new TopUp(this.paymentClient,this.listeners.signal);
     this.interaction.connect(this.host, {
@@ -314,6 +316,7 @@ export class MindlingApp extends EvolutionPreview {
     const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
     panel.hidden=!active;
     this.renderConversations();
+    this.knowledgePanel?.render();
     const status=document.querySelector('.social-status em');
     const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
     const connected=discovery.connections.filter(peer=>peer.expiresAt>Date.now());
