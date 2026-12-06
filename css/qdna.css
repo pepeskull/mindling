@@ -547,3 +547,6 @@
 .qdna-passport [hidden]{display:none!important}
 @container(max-width:320px){.qdna-page .qdna-details .passport-option{grid-template-columns:30px minmax(0,1fr) 20px;gap:8px;padding:9px}.passport-option-icon{width:30px;height:30px}.passport-card-person{gap:9px}.passport-card-person h2{font-size:20px}}
 @media(prefers-reduced-motion:reduce){.qdna-passport .passport-option{transition:none}}
+
+/* Portable memory sharing stays inside the Passport tool. */
+.passport-memory-picker{padding:10px;border:1px solid var(--border-subtle);border-radius:10px;display:grid;gap:8px;min-width:0}.passport-memory-picker p{margin:0}.passport-memory-list{display:grid;gap:6px;max-height:240px;overflow:auto;scrollbar-width:none}.passport-memory-list::-webkit-scrollbar{display:none}.qdna-page .qdna-details .passport-memory-choice{grid-template-columns:minmax(0,1fr) 22px;padding:9px}.passport-memory-proof-row{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}.passport-memory-proof-row strong{font-weight:500;font-size:12px}.passport-memory-proof-row small{color:var(--accent);font-size:10px}.passport-memory-consent .passport-option{margin-top:8px}.passport-memory-consent .passport-secondary{margin:8px 0}

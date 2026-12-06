@@ -1,6 +1,5 @@
 // Public, explicitly approved snapshot. The existing Quantum Signature signs its exact bytes.
 import {verifyQdnaCertificate} from './qdna-certificate.js';
-import {parseCanonical,canonicalArtifact,verifyContent,FINGERPRINT} from './qdna-envelope.js';
 import {utf8} from './qdna-crypto.js';
 import {lifecycleLock} from './qdna-lifecycle.js';
 import {verifyMemoryLedger,memorySnapshot} from './qdna-memory-seal.js';
@@ -8,30 +7,24 @@ import {verifyDevelopmentLedger} from './qdna-development-seal.js';
 import {compareArchivedMemories} from './qdna-legacy-plan.js';
 import {developmentData} from '../development/development-data.js';
 import {observeDevelopment} from './qdna-development-seal.js';
-export const PASSPORT_PURPOSE='Quantum Agent Passport v1';
-export const MAX_PASSPORT_BYTES=65536;
-const count=v=>{if(!Number.isSafeInteger(v)||v<0)throw Error('Invalid passport count.');return v;};
-const str=(v,max=160)=>{if(typeof v!=='string'||!v.trim()||v.length>max||/[\u0000-\u001f\u007f]/.test(v))throw Error('Invalid passport text.');return v;};
-const strings=v=>{if(!Array.isArray(v)||v.length>128)throw Error('Invalid passport list.');return v.map(x=>str(x));};
-const state=v=>{if(!['verified','partial','unavailable','failed'].includes(v))throw Error('Invalid passport status.');return v;};
-export function canonicalPassportProfile(p){
-  if(p?.version!==1||p.species!=='Mindling'||!FINGERPRINT.test(p.fingerprint)||!Number.isSafeInteger(p.issuedAt)||p.issuedAt<0||p.issuedAt>8640000000000000||!Number.isInteger(p.stage)||p.stage<1||p.stage>7)throw Error('Invalid passport profile.');
-  const result={version:1,species:'Mindling',mindlingId:str(p.mindlingId),fingerprint:p.fingerprint,name:str(p.name),issuedAt:p.issuedAt,stage:p.stage};
-  if(Object.hasOwn(p,'personality')){
-    if(!Array.isArray(p.personality)||p.personality.length>32)throw Error('Invalid personality.');
-    result.personality=p.personality.map(pair=>{if(!Array.isArray(pair)||pair.length!==2||!Number.isFinite(pair[1])||pair[1]<0||pair[1]>100)throw Error('Invalid personality.');return [str(pair[0]),pair[1]];});
-  }
-  if(Object.hasOwn(p,'pathways'))result.pathways=strings(p.pathways);
-  if(Object.hasOwn(p,'knowledge')){
-    const k=p.knowledge, memoryStatus=state(k.memoryStatus), developmentStatus=state(k.developmentStatus);
-    const total=count(k.memories),verified=count(k.verifiedMemories),issues=count(k.integrityIssues);
-    if(verified>total||memoryStatus==='verified'&&(verified!==total||issues!==0)||memoryStatus!=='verified'&&memoryStatus!=='partial'&&verified!==0)throw Error('Invalid memory summary.');
-    result.knowledge={neurons:count(k.neurons),synapses:count(k.synapses),memories:total,areas:count(k.areas),specializations:count(k.specializations),verifiedMemories:verified,integrityIssues:issues,memoryStatus,developmentStatus,milestones:count(k.milestones)};
-    if(developmentStatus!=='verified'&&result.knowledge.milestones!==0)throw Error('Invalid development summary.');
-  }
-  return result;
+import {eligibleMemoryProofs,MAX_PORTABLE_MEMORIES,MAX_PORTABLE_BYTES} from './qdna-portable-memory.js';
+export {MAX_PORTABLE_MEMORIES} from './qdna-portable-memory.js';
+import {canonicalPassportProfile} from './qdna-passport-format.js';
+export {canonicalPassportProfile,passportProfileBytes,canonicalPassport,verifyPassport,parsePassport,MAX_PASSPORT_BYTES,PASSPORT_PURPOSE} from './qdna-passport-format.js';
+export async function listPassportMemories(db,context){
+  return lifecycleLock(async()=>{
+    await db.assertQdnaLive(context.id,context.fingerprint);
+    const {record,marker}=await db.readQdna(context.id);
+    const cert=await verifyQdnaCertificate(record?.certificate);
+    if(!cert.valid||cert.manifest.mindlingId!==context.id||cert.manifest.qdnaFingerprint!==context.fingerprint||record.fingerprint!==context.fingerprint||marker?.fingerprint!==context.fingerprint)throw Error('Verified identity required.');
+    const mind=(await db.get('gameplay','primary'))?.state?.mind;
+    if(mind?.id!==context.id||mind.life.lifeState!=='ALIVE')throw Error('Living identity required.');
+    const ledger=await verifyMemoryLedger(await db.readMemorySealLedger(context.fingerprint),record.certificate);
+    const options=eligibleMemoryProofs(mind.memories,ledger).map(({id,hash,title,legacy,seal})=>({id,hash,title,legacy,bytes:utf8(seal.snapshot).length}));
+    await db.assertQdnaLive(context.id,context.fingerprint);
+    return options.filter(option=>option.bytes<=MAX_PORTABLE_BYTES);
+  },true);
 }
-export function passportProfileBytes(profile){return utf8(JSON.stringify(canonicalPassportProfile(profile)));}
 export async function collectPassportProfile(db,context,selection){
   return lifecycleLock(async()=>{
     await db.assertQdnaLive(context.id,context.fingerprint);
@@ -58,20 +51,14 @@ export async function collectPassportProfile(db,context,selection){
       }catch{developmentStatus='failed';}
       profile.knowledge={neurons:development.neuronCount,synapses:development.synapseCount,memories:mind.memories.length,areas:development.areaCount,specializations:observation.specializations.length,verifiedMemories,integrityIssues,memoryStatus,developmentStatus,milestones};
     }
+    if(selection.memoryProofs){
+      const picks=selection.memoryProofs;
+      if(!Array.isArray(picks)||!picks.length||picks.length>MAX_PORTABLE_MEMORIES||new Set(picks.map(p=>p.id)).size!==picks.length)throw Error('Choose individual verified memories.');
+      const ledger=await verifyMemoryLedger(await db.readMemorySealLedger(context.fingerprint),record.certificate);
+      const eligible=new Map(eligibleMemoryProofs(mind.memories,ledger).map(item=>[item.id,item]));
+      profile.memoryProofs=picks.map(p=>{const item=eligible.get(p.id);if(!item||item.hash!==p.hash)throw Error('A selected memory changed. Refresh your selection.');return item.seal;});
+    }
     await db.assertQdnaLive(context.id,context.fingerprint);
     return canonicalPassportProfile(profile);
   },true);
-}
-export function canonicalPassport(value){
-  if(value?.format!=='mindling-agent-passport'||value.version!==1)throw Error('Unsupported Agent Passport.');
-  const profile=canonicalPassportProfile(value.profile),signature=canonicalArtifact(value.signature);
-  if(signature.kind!=='quantum-signature'||signature.payload.purpose!==PASSPORT_PURPOSE||signature.payload.contentType!=='document'||signature.payload.fingerprint!==profile.fingerprint||signature.payload.signedAt<profile.issuedAt)throw Error('Passport signature binding is invalid.');
-  return {format:'mindling-agent-passport',version:1,profile,signature};
-}
-export function parsePassport(text){return parseCanonical(text,canonicalPassport,MAX_PASSPORT_BYTES);}
-export async function verifyPassport(text){
-  const passport=parsePassport(text);
-  const verified=await verifyContent(passport.signature,passportProfileBytes(passport.profile));
-  if(verified.manifest.mindlingId!==passport.profile.mindlingId||verified.manifest.qdnaFingerprint!==passport.profile.fingerprint)throw Error('Passport identity mismatch.');
-  return {profile:passport.profile,valid:true,signedAt:passport.signature.payload.signedAt};
 }
