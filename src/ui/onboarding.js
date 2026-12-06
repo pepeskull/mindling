@@ -61,7 +61,7 @@ export class Onboarding {
   #dimensionLabel(value, low, high) { return value < .4 ? low : value > .6 ? high : "Balanced"; }
 
   #bind() {
-    this.#host.querySelector('[data-import-mindling]')?.addEventListener('click',()=>{this.migrationAbort?.abort();this.migrationAbort=new AbortController();const host=document.createElement('section');host.className='onboarding-card migration-import-card';this.content.replaceChildren(host);bindMigrationImport(host,this.migrationDb,()=>{this.migrationAbort.abort();this.#render();},this.migrationAbort.signal);});
+    this.#host.querySelector('[data-import-mindling]')?.addEventListener('click',()=>{this.migrationAbort?.abort();this.migrationAbort=new AbortController();const host=document.createElement('section');host.className='onboarding-card migration-import-card';this.#host.dataset.step='migration';this.content.replaceChildren(host);bindMigrationImport(host,this.migrationDb,()=>{this.migrationAbort.abort();this.#render();},this.migrationAbort.signal);});
     this.#host.querySelector("[data-next]")?.addEventListener("click", () => { this.#step += 1; this.#render(); });
     this.#host.querySelector("[data-back]")?.addEventListener("click", () => { this.#step -= 1; this.#render(); });
     this.#host.querySelectorAll("[data-pathway]").forEach(button => button.addEventListener("click", () => {

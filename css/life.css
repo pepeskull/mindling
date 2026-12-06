@@ -57,3 +57,7 @@
 @media(prefers-reduced-motion:reduce){.energy-top-up{transition:none}}
 
 .energy-wallet-ready{border-color:var(--life-energy);color:var(--life-energy);background:color-mix(in srgb,var(--life-energy) 15%,transparent);font-weight:700}.energy-panel [data-payment-recovery][hidden]{display:none}
+
+/* Three clean care actions: icon, name, live status and cooldown metadata. */
+.care-grid button{grid-template-rows:20px auto minmax(17px,auto) auto;align-content:center;align-items:center;gap:6px;padding:12px 5px 10px;min-height:100px;background:rgba(255,255,255,.018)}
+.care-grid button>svg{grid-row:1;width:18px;height:18px}.care-grid .care-name{grid-row:2;font-size:10px;font-weight:550}.care-grid button>small{grid-row:4;font-size:8px;color:var(--text-muted);white-space:nowrap}.care-grid [data-care-cooldown]{grid-row:3;white-space:normal;font-size:10px;font-weight:500;line-height:1.35}.care-grid [data-care-availability]{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip:rect(0,0,0,0);overflow:hidden;white-space:nowrap}.care-grid [data-care-state=available]{border-color:color-mix(in srgb,var(--accent) 25%,transparent);background:rgba(183,216,209,.035)}.care-grid [data-care-state=available] [data-care-cooldown]{color:var(--accent)}.care-grid [data-care-state=cooling] [data-care-cooldown]{color:var(--text-secondary)}.care-grid [data-care-state=unavailable] [data-care-cooldown]{color:var(--text-muted);font-size:9px}.care-grid button:disabled{background:transparent}

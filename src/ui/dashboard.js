@@ -347,10 +347,9 @@ export class Dashboard {
       if(cooldownComplete&&button.dataset.careState==='cooling')ready.push(button.querySelector('.care-name').textContent);
       if(button.dataset.careState!==state)button.dataset.careState=state;
       if(availability.textContent!==status)availability.textContent=status;
-      if(output.textContent!==(label||'—')){
-        output.textContent=label||'—';
-        output.dataset.ready=String(cooldownComplete);
-      }
+      const display=state==='available'?'Ready':state==='cooling'?label:status;
+      if(output.textContent!==display)output.textContent=display;
+      output.dataset.ready=String(state==='available');
     }
     if(ready.length)document.querySelector('[data-care-announcement]').textContent=`${ready.join(', ')} cooldown complete.`;
   }

@@ -82,7 +82,7 @@ function bindApproval(root, signer, visual, label, signal, onSigned) {
 
 function bindProofSigning(root, signer, visual, signal, activeIdentity, exchangeRoot, externalVisual = visual) {
   root.innerHTML = `
-    <div class="qdna-result-card"><svg class="qdna-life-symbol" viewBox="0 0 160 160" aria-hidden="true" data-life-symbol><circle cx="80" cy="80" r="73" fill="none" stroke="currentColor" opacity=".22"/><circle cx="80" cy="80" r="59" fill="none" stroke="currentColor" opacity=".35" stroke-dasharray="2 7"/><circle cx="80" cy="80" r="45" fill="currentColor" fill-opacity=".04" stroke="currentColor" stroke-opacity=".3"/><path class="qdna-life-pulse" d="M35 80 H58 L68 60 L80 101 L91 71 L101 80 H125" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="qdna-life-check" d="M58 80 L73 95 L103 65" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
+    <div class="qdna-result-card"><svg class="qdna-life-symbol" viewBox="0 0 160 160" aria-hidden="true" data-life-symbol><circle class="qdna-life-outer" cx="80" cy="80" r="73" fill="none" stroke="currentColor" opacity=".22"/><circle class="qdna-life-orbit" cx="80" cy="80" r="59" fill="none" stroke="currentColor" opacity=".35" stroke-dasharray="2 7"/><circle class="qdna-life-center" cx="80" cy="80" r="45" fill="currentColor" fill-opacity=".04" stroke="currentColor" stroke-opacity=".3"/><path class="qdna-life-pulse" pathLength="100" d="M35 80 H58 L68 60 L80 101 L91 71 L101 80 H125" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="qdna-life-check" pathLength="100" d="M58 80 L73 95 L103 65" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><h2 data-life-title>Prove your identity</h2><p class="qdna-note">Confirm that your Mindling still controls both identity keys. This signs one fresh local challenge.</p><button type="button" data-local-proof>Check my identity</button><p class="qdna-note" data-local-status role="status"></p></div>
     <div data-external-proof><div data-proof-import>${artifactInput('Respond to a verification request')}</div>
     ${reviewMarkup('response')}
     <div data-proof-verifier></div></div>`;
@@ -107,7 +107,8 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity, exchange
     local.disabled = true;
     symbol.dataset.state = 'loading';
     title.textContent = 'Checking identity';
-    status.textContent = 'Creating a fresh challenge…';
+    status.textContent = 'Checking hybrid identity…';
+    local.textContent = 'Checking…';
     visual.setState('loading');
     const verifier = new ProofOfLifeVerifier();
     try {
@@ -125,7 +126,7 @@ function bindProofSigning(root, signer, visual, signal, activeIdentity, exchange
       local.textContent = 'Check again';
       visual.setState('verified', result);
     } catch (error) {
-      if (active()) { symbol.dataset.state = 'error'; title.textContent = 'Identity check incomplete'; status.textContent = error.message; visual.setState('error'); }
+      if (active()) { symbol.dataset.state = 'error'; title.textContent = 'Identity check incomplete'; status.textContent = error.message; local.textContent='Check again'; visual.setState('error'); }
     } finally { verifier.clear(); if (active()) local.disabled = !signer.available; }
   }, { signal });
   const invalidate = clear => { generation++; local.disabled = !signer.available; approval.invalidate(clear); if (clear !== false || title.textContent === 'Checking identity') { symbol.dataset.state = 'idle'; title.textContent = 'Prove your identity'; status.textContent = ''; local.textContent = 'Check my identity'; } };
