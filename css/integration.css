@@ -14,3 +14,5 @@
 @media(max-width:800px){.integration-view{bottom:80px;padding:12px}.integration-panel{padding:16px;min-width:0}.integration-detail{gap:12px}.integration-hub{width:120px;height:120px}.integration-platforms small{display:none}.integration-platforms{width:35%}.integration-platforms button{padding:3px;gap:4px;font-size:9px}.integration-monogram{width:18px;height:18px}.integration-hub{left:55%;width:95px;height:95px}.integration-hub small{max-width:75px}.integration-detail{grid-template-columns:1fr 1fr}}
 
 .site-footer .research-access-switch button::before{display:none}
+
+.integration-hub .network-passport{position:relative;z-index:2;margin-top:8px;padding:6px 12px;border:1px solid var(--border-subtle);border-radius:6px;background:var(--accent-muted);color:var(--accent);font-size:10px;cursor:pointer;pointer-events:auto}.integration-hub .network-passport[hidden]{display:none}

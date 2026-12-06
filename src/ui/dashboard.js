@@ -13,7 +13,6 @@ import { graphData } from '../memory/graph-data.js';
 import { livePathways } from '../pathways/live-pathways.js';
 import { energyLabel } from '../economy/energy.js';
 import { EVENTS } from "../app/events.js";
-import { downloadMindlingProfile, safeProfileFilename } from "../profile/mindling-profile.js";
 import { LIFE_RULES, lifeStageFor, neuralCycles, warningFor } from "../life/life-system.js";
 import { formatCareCooldown, formatLifePercentage } from './life-format.js';
 import { STAGES } from '../preview/evolution-model.js';
@@ -45,7 +44,7 @@ export class Dashboard {
   #onCancelClarification;
   #interaction = null;
 
-  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, onMemorySeal=null, onOpenMemorySeal=null, onDevelopmentSeal=null, onOpenDevelopmentSeal=null, readOnly = false, careClock=Date.now } = {}) {
+  constructor(events, { onInput, onCare, onViewChange, onLearningTask=null, onMemoryView=null, onMergeAreas=null, onConnectMemories=null, onConnectAreas=null, onClarification=null, onCancelClarification=null, onResearchAccess=null, onQuantumDnaView=null, onOpenPassport=null, onMemorySeal=null, onOpenMemorySeal=null, onDevelopmentSeal=null, onOpenDevelopmentSeal=null, readOnly = false, careClock=Date.now } = {}) {
     for(const node of document.querySelectorAll('[data-activity-mode], [data-input-mode]')){
       const mode=node.dataset.activityMode||node.dataset.inputMode,policy=LIFE_RULES.activity[mode];if(!policy)continue;
       const reward=activityReward(mode),label=`${policy.label}: ${policy.energyCost} Energy · +${reward} XP`;
@@ -72,7 +71,9 @@ export class Dashboard {
       document.querySelector('#development-view').prepend(row);
       this.#listen(row,'click',()=>{if(!this.locked&&!this.#legacy){this.#setPrimaryView('quantum-dna');onOpenDevelopmentSeal();}});
     }
-    this.integration=new IntegrationView(document.querySelector('#network-view'));
+    const openPassport=onOpenPassport&&!readOnly?()=>{if(!this.locked&&!this.#legacy&&this.#state?.mindlingId){this.#setPrimaryView('quantum-dna');onOpenPassport();document.querySelector('#qdna-title').focus();}}:null;
+    this.integration=new IntegrationView(document.querySelector('#network-view'),{onOpenPassport:openPassport});
+    document.querySelector('[data-download-profile]').disabled=!openPassport;
     this.#onViewChange = onViewChange;
     this.onQuantumDnaView = onQuantumDnaView;
     this.quantumDnaGateway = document.querySelector('[data-qdna-gateway]');
@@ -117,7 +118,7 @@ export class Dashboard {
       document.querySelector('#qdna-title').focus();
     });
     document.querySelectorAll("[data-mobile-view]").forEach(button => this.#listen(button, "click", () => this.#openMobileView(button.dataset.mobileView)));
-    this.#listen(document.querySelector("[data-download-profile]"), "click", () => { if (this.#state) downloadMindlingProfile(this.#state, this.#life); });
+    this.#listen(document.querySelector("[data-download-profile]"), "click", () => openPassport?.());
     this.#listen(document.querySelector('[data-dismiss-talk]'),'click',()=>{this.#onCancelClarification?.();this.#interaction=null;document.querySelector('[data-talk-response]').hidden=true;this.#refreshNotifications();if(this.talkOpenedPanel)document.querySelector('.right-panel').classList.remove('mobile-open');this.talkOpenedPanel=false;});
     this.#listen(document.querySelector("#mindling-input"), "focus", () => document.documentElement.classList.add("input-active"));
     this.#listen(document.querySelector("#mindling-input"), "blur", () => document.documentElement.classList.remove("input-active"));
@@ -156,7 +157,7 @@ export class Dashboard {
     }
     this.setStorageStatus(snapshot.status !== 'unavailable');
     document.querySelectorAll('[data-care], [data-activity-mode], [data-input-mode], #mindling-input, #interaction-form button[type=submit]').forEach(node => { node.disabled = true; node.title = 'Gameplay actions are disabled in development preview'; });
-    document.querySelector('[data-download-profile]').disabled = !snapshot.state;
+    document.querySelector('[data-download-profile]').disabled = true;
     document.querySelector('#mindling-input').placeholder = 'Read-only development preview';
     this.show();
   }
@@ -184,7 +185,7 @@ export class Dashboard {
       this.quantumDnaGateway.querySelector('[data-qdna-gateway-id]').textContent = state.mindlingId;
       this.quantumDnaGateway.hidden = false;
     } else document.querySelector('[data-static-mindling-id]').textContent = state.mindlingId;
-    document.querySelector("[data-profile-filename]").textContent = safeProfileFilename(state.name);
+    document.querySelector("[data-profile-filename]").textContent = state.name;
     this.#renderMemoryDevelopment();
   }
 

@@ -3,9 +3,10 @@ import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.
 import { bindLivingIdentity } from './qdna-living-tools.js';
 import { inspectMemoryIntegrity } from '../identity/qdna-memory-seal.js';
 import { renderSealDetail, sealLabel } from './memory-seal-detail.js';
+import {bindPassport} from './qdna-passport-view.js';
 
 export class QdnaView {
-  constructor(root, onCheck, signal, { db, activeMindling }) {
+  constructor(root, onCheck, signal, { db, activeMindling, activeName = () => '' }) {
     this.root = root;
     this.memorySealDb = db; this.memorySealMindling = activeMindling;
     this.selectedSealId = null;
@@ -36,6 +37,11 @@ export class QdnaView {
       if (step) this.helix.verificationStep(step);
       else { this.helix.setState(visual.state, visual.result); this.helix.setTrustedMatch(Boolean(visual.trusted)); }
     }, signal);
+    this.activeName=activeName;
+    this.passport=bindPassport(this.find('#qdna-passport-panel'),db,()=>{
+      const id=activeMindling(),fingerprint=this.localVisual.result?.manifest.qdnaFingerprint;
+      return !root.hidden&&this.mode==='passport'&&id&&id===this.mindlingId&&this.localVisual.state==='verified'&&fingerprint?{id,fingerprint}:null;
+    },signal);
     this.importer = bindCertificateVerifier(this.find('[data-certificate-verifier]'), {
       beginVerification: () => {
         this.importedVisual = { state: 'loading' };
@@ -110,12 +116,15 @@ export class QdnaView {
   setMode(mode) {
     this.helix.setState('idle');
     this.explicitCheck = false;
+    if(this.mode==='passport'&&mode!=='passport')this.passport.reset();
     this.mode = mode;
     this.root.dataset.coreMode = mode;
-    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal'})[mode];
+    this.find('[data-core-title]').textContent = ({identity:'Living identity',proof:'Authenticate identity',sign:'Make it yours',timeline:'Identity journey',certificate:'External identity',exchange:'Quantum Exchange',seal:'Quantum Memory Seal',passport:'Quantum Agent Passport'})[mode];
     this.find('#qdna-identity-panel').hidden = mode !== 'identity';
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     this.find('#qdna-seal-panel').hidden = mode !== 'seal';
+    this.find('#qdna-passport-panel').hidden=mode!=='passport';
+    if(mode==='passport'){this.find('[data-passport-name]').textContent=this.activeName()||'Agent Passport';this.passport.update();}
     this.memorySealToken = null;
     if (mode === 'seal') this.refreshMemorySeal();
     for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;
@@ -196,11 +205,11 @@ export class QdnaView {
 
   setVisible(visible) {
     if(this.root.hidden===!visible)return;
-    if (!visible) { this.living.hide(); this.setFocus(false); }
+    if (!visible) { this.living.hide(); this.setFocus(false); this.passport.reset(); }
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
     if (visible && this.v2Panels.has(this.mode)) this.living.show(this.mode);
-    if (visible) this.refreshMemorySeal(); else this.memorySealToken = null;
+    if (visible) {this.refreshMemorySeal();this.passport.update();} else this.memorySealToken = null;
   }
 
   progress(step) {
@@ -219,6 +228,7 @@ export class QdnaView {
       this.selectedSealId = null; this.sealFindings = null;
       this.mindlingId = mindlingId;
       this.living.reset();
+      this.passport.reset();
       this.importedVisual = { state: 'idle' };
       this.importer.reset();
       this.importedButton.hidden = true;
@@ -226,7 +236,7 @@ export class QdnaView {
       this.copy.textContent = 'Copy';
       this.find('[data-qdna-details]').open = false;
       this.find('[data-qdna-import-details]').open = false;
-      this.setMode('identity');
+      this.setMode(this.mode==='passport'&&mindlingId?'passport':'identity');
     }
     this.find('[data-qdna-mindling]').textContent = mindlingId;
     this.certificate = active ? certificate : null;
@@ -248,6 +258,7 @@ export class QdnaView {
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
     this.living.updateControls();
+    this.find('[data-passport-name]').textContent=this.activeName()||'Agent Passport';this.passport.update();
     if (this.mode === 'identity') this.syncHelix();
   }
 

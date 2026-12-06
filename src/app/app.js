@@ -54,6 +54,7 @@ export class MindlingApp extends EvolutionPreview {
         return inspectDevelopmentSeal(this.db,id);
       },
       onOpenDevelopmentSeal:()=>this.qdnaView?.setMode('timeline'),
+      onOpenPassport:()=>this.qdnaView?.setMode('passport'),
       onQuantumDnaView: visible => this.qdnaView?.setVisible(visible && this.state.mind?.life.lifeState === 'ALIVE')
     };
   }
@@ -74,6 +75,7 @@ export class MindlingApp extends EvolutionPreview {
     document.querySelector('#app').classList.add('gameplay-mode');
     this.qdnaView = new QdnaView(document.querySelector('#qdna-view'), () => this.syncQdna(true), this.listeners.signal, {
       db: this.db,
+      activeName: () => this.state?.mind?.name || '',
       activeMindling: () => !this.disposed && !this.external?.locked &&
         this.state.mind?.life.lifeState === 'ALIVE' ? this.state.mind.id : null
     });
