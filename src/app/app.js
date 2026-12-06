@@ -27,13 +27,17 @@ import { inspectDevelopmentSeal } from '../identity/qdna-development-seal.js';
 import { inspectLegacySeal } from '../identity/qdna-legacy-seal.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
+import { localNetworkStatus } from '../network/agent-network-runtime.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
 // Share rendering and pure gameplay rules, never preview fixtures, time or wallets.
 export class MindlingApp extends EvolutionPreview {
   constructor() {
-    super({ interactive: true, autoPlay: false, autoNetwork: true, snapshotProvider: null, canonicalBrain:true });
+    super({ interactive: true, autoPlay: false, autoNetwork: false, snapshotProvider: null, canonicalBrain:true });
     this.db = new MindlingDatabase(); this.listeners = new AbortController();
+    this.liveAgentNetwork = true;
+    this.agentNetworkStatus = localNetworkStatus(null,null);
+    this.timeline.network.configure(1,[]);
     this.paymentClient = new PaymentClient(this);
     // Keep cognition available internally without mounting a training interface.
     this.cognition = new CognitiveEngine({ events:this.events, store:{
@@ -123,7 +127,8 @@ export class MindlingApp extends EvolutionPreview {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void this.refreshState();
     }, { signal: this.listeners.signal });
-    window.addEventListener('online',()=>void this.paymentClient.initializeWallet(),{signal:this.listeners.signal});
+    window.addEventListener('online',()=>{this.syncAgentNetwork();void this.paymentClient.initializeWallet();},{signal:this.listeners.signal});
+    window.addEventListener('offline',()=>this.syncAgentNetwork(),{signal:this.listeners.signal});
   }
 
   async change(reducer = state => state, options = {}) {
@@ -225,6 +230,7 @@ export class MindlingApp extends EvolutionPreview {
     syncResearchPermissions(this);
     this.cognition.setActiveMindling(this.state.mind?.id || null);
     this.syncQdna();
+    this.syncAgentNetwork();
     if (this.external?.locked || !this.view || !this.dashboard || !this.state.mind) return;
     const m = this.state.mind;
     this.deceased = m.life.lifeState === 'DECEASED';
@@ -240,7 +246,7 @@ export class MindlingApp extends EvolutionPreview {
     }
     this.topUp?.update(m);
     if (this.identityId !== m.id) { this.identityId = m.id; this.clearBrainActivity(); this.seed.setSelection(null); this.countdown = new AutomaticNetworkCountdown(); this.timeline.network.reset(); this.view.selectedCanonical = null; this.events.emit(EVENTS.SCENE_SELECTION,null); }
-    if (this.timeline.stage !== m.stage) { this.timeline.select(m.stage); this.syncStage(); }
+    if (this.timeline.stage !== m.stage) { this.timeline.select(m.stage); this.timeline.network.configure(m.stage,[]); this.syncStage(); }
     this.host.dataset.stage = String(m.stage);
     this.seed.update({ nodes: m.nodes, synapses: m.synapses, stage:m.stage });
     this.dashboard.render({...dashboardState(m),developmentNow:this.state.now,learningSession:learningSession(this),autonomousStatus:learningEngine(this).status,autonomousReason:learningEngine(this).diagnostics.reason,autonomousTask:learningEngine(this).diagnostics.topic,researchPermissions:researchPermissions(this)});
@@ -270,17 +276,19 @@ export class MindlingApp extends EvolutionPreview {
     const isCurrent = () => !this.disposed && !this.external?.locked && this.qdnaAttempt === attempt &&
       this.state.mind?.id === mind.id && this.state.mind.life.lifeState === 'ALIVE';
     this.qdnaView.update({ state: 'loading' }, mind.id);
+    this.syncAgentNetwork();
     void ensureLocalQdna(this.db, mind, isCurrent, step => { if (isCurrent()) this.qdnaView.progress(step); })
       .then(async status => {
         if (!status || !isCurrent()) return;
         await adoptTimeline(this.db, mind.id, status).catch(() => {});
         if (isCurrent()) {
           this.qdnaView.update(status, mind.id);
+          this.syncAgentNetwork();
           if (status.state === 'verified') await this.change(s => s, { preserveGameplay: true });
         }
       })
       .catch(() => {
-        if (isCurrent()) this.qdnaView.update({ state: 'error', message: 'Q-DNA unavailable. Try verifying again.' }, mind.id);
+        if (isCurrent()) { this.qdnaView.update({ state: 'error', message: 'Q-DNA unavailable. Try verifying again.' }, mind.id); this.syncAgentNetwork(); }
       })
       .finally(() => {
         attempt.running = false;
@@ -288,10 +296,21 @@ export class MindlingApp extends EvolutionPreview {
       });
   }
 
+  syncAgentNetwork() {
+    const view=this.qdnaView;
+    this.agentNetworkStatus=localNetworkStatus(this.state?.mind,view?{...view.localVisual,id:view.mindlingId}:null,navigator.onLine!==false);
+    this.refreshNetwork();
+  }
+
   refreshNetwork() {
-    if(this.deceased)this.timeline.network.reset();
+    // No simulated relationships in production. Preserve the existing renderer
+    // and its fixed slots, but leave all slots empty until a real transport exists.
+    const n=this.timeline.network;
+    if(n.state!=='DISCONNECTED'||n.peers.some(peer=>peer.id))n.configure(this.timeline.stage,[]);
     this.external?.refresh();
-    if(!this.external?.locked){const n=this.timeline.network;document.querySelector('.social-status em').textContent=n.state==='DISCONNECTED'?'Not Connected':'Demo network · '+n.state.toLowerCase();}
+    const status=document.querySelector('.social-status em');
+    const label=this.agentNetworkStatus.label;
+    if(status&&status.textContent!==label)status.textContent=label;
   }
 
   destroy() {
