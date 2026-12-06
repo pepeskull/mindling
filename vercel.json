@@ -2,6 +2,15 @@
   "version": 2,
   "routes": [
     {
+      "src": "/agent-sandbox/?$",
+      "dest": "/public-agent-sandbox/index.html",
+      "headers": {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      }
+    },
+    {
       "src": "/docs/?$",
       "dest": "/public-docs/index.html"
     },
@@ -62,6 +71,12 @@
       "maxDuration": 30
     },
     "api/mindling/conversation.js": {
+      "maxDuration": 30
+    },
+    "api/mindling/exchange.js": {
+      "maxDuration": 30
+    },
+    "api/mindling/agent-sandbox.js": {
       "maxDuration": 30
     }
   }

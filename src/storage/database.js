@@ -84,7 +84,7 @@ export class MindlingDatabase {
   async changeGameplay(reducer, options) {
     return lifecycleLock(() => this.#changeGameplay(reducer, options));
   }
-  async #changeGameplay(reducer, { identity = null, journal = null, researchGrant=null, qdna = null } = {}) {
+  async #changeGameplay(reducer, { identity = null, journal = null, researchGrant=null, qdna = null, requireExchangeSeal = null, networkContext = null } = {}) {
     if (!this.#db) throw Error('Database is not open');
     const names = ['gameplay', 'mindling', 'life', 'identity', 'neurons', 'synapses', 'memories', 'pathways', 'energyJournal', 'memorials', 'settings', 'meta', 'qdnaIdentity'];
     return new Promise((resolve, reject) => {
@@ -101,11 +101,16 @@ export class MindlingDatabase {
             const now=Date.now();
             const initial=migrateLocalEnergy(saved?saved.state:migrateGameplay(data,now),now);
             assertResearchGrant(researchGrant,data.settings);
+            if(networkContext){
+              assertLivingIdentity(initial,networkContext.id);
+              if(initial.mind.stage!==7||data.meta.find(item=>item.id===qdnaMarker(networkContext.id))?.fingerprint!==networkContext.fingerprint||networkContext.expiresAt!==undefined&&networkContext.expiresAt<=Date.now()||networkContext.isCurrent&&!networkContext.isCurrent())throw Error('Agent exchange identity changed.');
+            }
             next = reconcileAreaEvidence(reconcileEvolution(reducer(structuredClone(initial))));
             next.revision = (initial.revision || 0) + 1;
             if (initial.mind && next.mind?.id !== initial.mind.id && initial.mind.life.lifeState !== 'DECEASED') throw Error('A living identity cannot be replaced.');
             if (next.mind && next.tombstones.some(item => item.id === next.mind.id) && next.mind.life.lifeState !== 'DECEASED') throw Error('A deceased identity cannot be revived.');
             const persist = (batch = [], development = null) => {
+            if(networkContext&&(networkContext.expiresAt!==undefined&&networkContext.expiresAt<=Date.now()||networkContext.isCurrent&&!networkContext.isCurrent()))throw Error('Agent exchange expired before commit.');
             if(development){
               try{assertLivingIdentity(initial,next.mind.id);assertLivingIdentity(next,next.mind.id);}catch{development=null;}
               if(development){tx.objectStore('qdnaDevelopmentSeals').add(development);tx.objectStore('meta').put({id:developmentHeadId(development.fingerprint),fingerprint:development.fingerprint,count:development.payload.sequence,hash:development.hash});}
@@ -118,6 +123,7 @@ export class MindlingDatabase {
                 tx.objectStore('meta').put({ id: memoryHeadId(last.fingerprint), fingerprint: last.fingerprint, count: last.payload.sequence, hash: last.hash });
               }
             }
+            if(requireExchangeSeal&&!batch.some(s=>s.payload.memoryId===requireExchangeSeal&&s.payload.classification==='created'))throw Error('Exchange seal required; memory not saved.');
             if (!saved && data.life.length) tx.objectStore('settings').put({ id: `life-before-v2:${initial.mind?.id || 'unassigned'}`, records: structuredClone(data.life) });
             tx.objectStore('gameplay').put({ id: 'primary', state: next });
             const archive = mind => {

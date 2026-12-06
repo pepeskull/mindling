@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="./css/integration.css">
   <link rel="stylesheet" href="./css/neural-legacy.css">
   <link rel="stylesheet" href="./css/qdna.css">
+  <link rel="stylesheet" href="./css/agent-knowledge.css">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -123,6 +124,19 @@
         <section class="compact-section social-status" aria-labelledby="social-title"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8m13 10v-2a4 4 0 0 0-3-3.9m0-11.2a4 4 0 0 1 0 7.8"/></svg><b id="social-title">Social Status</b></span><em>Not Connected</em></section>
         <section class="compact-section agent-discovery" data-agent-discovery hidden aria-labelledby="agent-discovery-title"><header><h2 id="agent-discovery-title">Discovered Minds</h2><strong data-discovery-count>0</strong></header><ul data-discovery-peers></ul><p data-discovery-empty role="status">Looking for other Agent Minds…</p><p class="agent-discovery-privacy">Public identity &amp; pathway categories · No memory content</p></section>
         <section class="compact-section agent-conversations" data-agent-conversations hidden aria-labelledby="agent-conversations-title"><header><h2 id="agent-conversations-title">Neural Conversations</h2><small>Observation only</small></header><div data-conversation-list></div><p class="agent-conversation-footnote">Autonomous structured dialogue · Q-DNA verified · No memory content</p></section>
+        <section class="compact-section agent-knowledge" data-agent-knowledge hidden aria-labelledby="agent-knowledge-title">
+          <header><h2 id="agent-knowledge-title">Knowledge Exchange</h2><small>Autonomous</small></header>
+          <p data-knowledge-status role="status">Waiting for a completed conversation.</p>
+          <div data-knowledge-history></div>
+          <details class="agent-sharing">
+            <summary>Sharing permissions</summary>
+            <p>Only explicitly approved, sealed memory versions can be sent autonomously. The full signed record and its metadata are sent, including any source references. Do not select private content. Transport is not end-to-end encrypted.</p>
+            <button type="button" data-knowledge-load>Review shareable memories</button>
+            <select data-knowledge-select aria-label="Memory and shared pathway" disabled><option value="">Select a memory</option></select>
+            <p data-knowledge-preview></p><button type="button" data-knowledge-toggle disabled>Allow autonomous sharing</button>
+            <p data-knowledge-permission-status role="status"></p>
+          </details>
+        </section>
         <section class="talk-response" data-talk-response aria-labelledby="talk-response-title" hidden><header><h2 id="talk-response-title">Mindling</h2><button type="button" data-dismiss-talk aria-label="Dismiss response">×</button></header><p data-talk-status role="status" aria-live="polite"></p><div data-talk-content aria-live="polite"></div></section>
         <section class="mindling-file" aria-labelledby="mindling-file-title"><p id="mindling-file-title">Agent Passport</p><strong data-profile-filename>—</strong><button type="button" data-download-profile>Open Passport</button></section>
         <p class="control-hint"><span>↔</span> Drag to rotate &nbsp;·&nbsp; scroll to zoom</p>

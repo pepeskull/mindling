@@ -4,6 +4,7 @@ const {discoveryStore}=require('./agent-discovery-store.cjs');
 const {handler}=require('./agent-discovery-handler.cjs');
 const {runHandshakeDiagnostics}=require('./agent-handshake-diagnostics.cjs');
 const {runConversationDiagnostics}=require('./agent-conversation-diagnostics.cjs');
+const {runExchangeDiagnostics}=require('./agent-exchange-diagnostics.cjs');
 const CHECKS=['Redis connectivity','Hybrid signature verification','Local eligibility guards','Agent registration','Mutual discovery','Replay and tamper protection','Presence expiration (advanced test clock)','Public data only','Test registry cleanup'];
 const ensure=value=>{if(!value)throw Error('Diagnostic assertion failed');};
 const hash=value=>createHash('sha256').update(value).digest();
@@ -116,8 +117,8 @@ function diagnosticsHandler({secret=()=>process.env.MINDLING_NETWORK_DIAGNOSTICS
    }
    if(!authorized(req.headers.authorization,configured))return res.status(401).json({error:'DIAGNOSTICS_AUTH_REQUIRED'});
    let body;try{body=typeof req.body==='string'?JSON.parse(req.body):req.body??{};}catch{return res.status(400).json({error:'INVALID_TEST_MODE'});}
-   if(!body||typeof body!=='object'||!['discovery','handshake','conversation'].includes(body.mode??'discovery'))return res.status(400).json({error:'INVALID_TEST_MODE'});
-   return res.status(200).json(await (body.mode==='conversation'?runConversationDiagnostics(store):body.mode==='handshake'?runHandshakeDiagnostics(store):runDiagnostics(store)));
+   if(!body||typeof body!=='object'||!['discovery','handshake','conversation','exchange'].includes(body.mode??'discovery'))return res.status(400).json({error:'INVALID_TEST_MODE'});
+   return res.status(200).json(await (body.mode==='exchange'?runExchangeDiagnostics(store):body.mode==='conversation'?runConversationDiagnostics(store):body.mode==='handshake'?runHandshakeDiagnostics(store):runDiagnostics(store)));
   }
   catch{return res.status(503).json({error:'DIAGNOSTICS_UNAVAILABLE'});}
  };

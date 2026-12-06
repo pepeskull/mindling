@@ -26,7 +26,7 @@ function serializeCertificate({ format, manifest, signatures }) {
 }
 
 const signedBytes = manifest => utf8(`mindling-qdna-identity-v1\n${JSON.stringify(canonicalManifest(manifest))}`);
-const fingerprintOf = keys => sha384(JSON.stringify(['mindling-qdna-fingerprint-v1',
+const fingerprintOf = (keys,activation) => sha384(JSON.stringify([activation==='sandbox'?'mindling-qdna-sandbox-fingerprint-v1':'mindling-qdna-fingerprint-v1',
   ALGORITHMS.classical, classicalPublicKey(keys.classical), ALGORITHMS.postQuantum, keys.postQuantum]));
 
 export async function makeQdnaCertificate(identity, { activation, originDNA, postQuantum }) {
@@ -35,7 +35,7 @@ export async function makeQdnaCertificate(identity, { activation, originDNA, pos
   if (classicalMindlingId(classicalHash) !== identity.mindlingId) throw Error('The saved classical identity does not match.');
   const manifest = {
     version: 1, mindlingId: identity.mindlingId, activation, activatedAt: new Date().toISOString(),
-    algorithms: ALGORITHMS, keys, classicalFingerprint: classicalHash, qdnaFingerprint: await fingerprintOf(keys), originDNA
+    algorithms: ALGORITHMS, keys, classicalFingerprint: classicalHash, qdnaFingerprint: await fingerprintOf(keys,activation), originDNA
   };
   const message = signedBytes(manifest);
   const signer = await crypto.subtle.importKey('jwk', identity.privateKey, P256, false, ['sign']);
@@ -60,7 +60,7 @@ function parseCertificate(text) {
   }
   const time = typeof activatedAt === 'string' ? Date.parse(activatedAt) : NaN;
   if (typeof mindlingId !== 'string' || !/^ML-(?:[A-F0-9]{4}-){2}[A-F0-9]{4}$/.test(mindlingId) ||
-      !['genesis', 'migration'].includes(activation) ||
+      !['genesis', 'migration', 'sandbox'].includes(activation) ||
       !Number.isFinite(time) || new Date(time).toISOString() !== activatedAt ||
       typeof classicalFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(classicalFingerprint) ||
       typeof qdnaFingerprint !== 'string' || !/^[a-f0-9]{96}$/.test(qdnaFingerprint) ||
@@ -97,7 +97,7 @@ export async function verifyQdnaCertificate(text, onProgress) {
   report('binding');
   const classicalHash = await classicalFingerprint(manifest.keys.classical);
   const binding = classicalHash === manifest.classicalFingerprint && classicalMindlingId(classicalHash) === manifest.mindlingId &&
-    await fingerprintOf(manifest.keys) === manifest.qdnaFingerprint;
+    await fingerprintOf(manifest.keys,manifest.activation) === manifest.qdnaFingerprint;
   report('binding', binding);
   return { valid: classical && postQuantum && binding, classical, postQuantum, binding, manifest };
 }
