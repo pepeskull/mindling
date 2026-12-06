@@ -36,6 +36,8 @@ export class ExternalView {
     this.app.dashboard.locked=true;this.root.dataset.viewState='EXTERNAL_VIEW';
   }
   enter(id) {
+    // Live peer geometry is symbolic; visiting a real remote brain requires a later protocol.
+    if(this.app.liveAgentNetwork)return false;
     const a=this.app,n=a.timeline.network,index=n.peers.findIndex(peer=>peer.id===id);
     const peers=presentationFor(a.timeline,a.view.morph).peers;
     const first=!this.locked, source=this.visit.selected;
@@ -106,7 +108,7 @@ export class ExternalView {
   }
   refresh(){
     const a=this.app,peers=presentationFor(a.timeline,a.view.morph).peers;
-    a.view.updateLabels(peers);this.notice.hidden=!eligible(this.owner())||['development','memories'].includes(a.primaryView)||(a.liveAgentNetwork&&!peers.some(peer=>peer.connected));
+    a.view.updateLabels(peers);this.notice.hidden=a.liveAgentNetwork||!eligible(this.owner())||['development','memories'].includes(a.primaryView);
     this.buttons.forEach((button,index)=>{const peer=peers[index];button.hidden=!peer?.id;button.textContent=peer?.name||'';button.dataset.id=peer?.id||'';button.disabled=!peer?.connected||this.visit.transitioning;});
     a.host.dataset.network=a.timeline.network.state;
     // Peer eligibility belongs to the external-visit UI, never the Network activity legend.

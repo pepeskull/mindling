@@ -314,29 +314,30 @@ export class MindlingApp extends EvolutionPreview {
     panel.hidden=!active;
     const status=document.querySelector('.social-status em');
     const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
-    const label=active?(discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
+    const connected=discovery.connections.filter(peer=>peer.expiresAt>Date.now());
+    const linked=new Set(connected.map(peer=>peer.fingerprint));
+    const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
-    const message=discovery.state==='unavailable'?'Discovery unavailable · retrying automatically':peers.length?'Identity signatures verified · handshake pending':'Looking for other Agent Minds…';
+    const message=discovery.state==='unavailable'?'Discovery unavailable · retrying automatically':connected.length?'Mutual Q-DNA handshake verified':peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
     if(count.textContent!==String(peers.length))count.textContent=String(peers.length);
     if(notice.textContent!==message)notice.textContent=message;
     const list=panel.querySelector('[data-discovery-peers]');
-    const key=JSON.stringify(peers.map(p=>[p.fingerprint,p.shared,p.pathways]));
+    const key=JSON.stringify(peers.map(p=>[p.fingerprint,p.shared,p.pathways,linked.has(p.fingerprint),discovery.willing.includes(p.fingerprint)]));
     if(this.discoveryRenderKey!==key){this.discoveryRenderKey=key;list.replaceChildren(...peers.map(p=>{
       const row=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
       icon.className='agent-discovery-imprint';icon.setAttribute('aria-hidden','true');name.textContent=p.id;meta.textContent=p.shared.length?'Shared pathways · '+p.shared.join(' · '):p.pathways.join(' · ')||'Agent Mind';
-      copy.append(name,meta);row.append(icon,copy);return row;
+      const state=document.createElement('small');state.className='agent-handshake-state';state.textContent=linked.has(p.fingerprint)?'Connected · mutual consent':discovery.willing.includes(p.fingerprint)?'Handshake pending':'Not selected';if(linked.has(p.fingerprint))row.dataset.connected='true';
+      copy.append(name,meta,state);row.append(icon,copy);return row;
     }));}
   }
 
   refreshNetwork() {
-    // No simulated relationships in production. Preserve the existing renderer
-    // and its fixed slots, but leave all slots empty until a real transport exists.
     const n=this.timeline.network;
-    if(n.state!=='DISCONNECTED'||n.peers.some(peer=>peer.id))n.configure(this.timeline.stage,[]);
+    const connections=this.agentNetworkStatus?.context&&this.agentDiscovery?this.agentDiscovery.connections:[];
+    n.setLivePeers(this.timeline.stage,connections.map(p=>({...p,id:p.fingerprint,name:p.id,stage:7,lifeState:'ALIVE',demo:false,connections:[]})));
     this.external?.refresh();
-    // Discovery is observational; no graph link until V4.2 authenticates a session.
   }
 
   destroy() {
