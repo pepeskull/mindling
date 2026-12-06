@@ -46,9 +46,9 @@ export function energyProjection(input,now){
   return {...state,maximum,base,full,nextIn,fullIn:full?0:nextIn+(maximum-base-1)*ENERGY_INTERVAL};
 }
 export function energyLabel(input,now){
-  const e=energyProjection(input,now),seconds=Math.ceil(e.nextIn/1000),minutes=Math.ceil(e.fullIn/60000);
+  const e=energyProjection(input,now),seconds=Math.ceil(e.nextIn/1000);
   return {value:`${e.base} / ${e.maximum}${e.bonus?` + ${e.bonus} bonus`:''}`,bar:e.base,maximum:e.maximum,
-    text:e.full?'Energy Full':`Next Energy in ${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')} · Fully recharged in ${Math.floor(minutes/60)}h ${String(minutes%60).padStart(2,'0')}m`};
+    text:e.full?'Energy Full':`+1 Energy in ${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`};
 }
 
 
