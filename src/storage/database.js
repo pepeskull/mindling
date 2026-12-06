@@ -221,6 +221,33 @@ export class MindlingDatabase {
       tx.onabort = tx.onerror = () => reject(error || tx.error || Error('Gameplay could not be saved'));
     });
   }
+  // Caller holds the lifecycle lock and has verified both signatures and private keys.
+  // Import is create-only: never clear a store or replace an existing identity.
+  restoreMigration({state,identity,record,timeline,memory,development,journal},checkApproval){
+    if(!this.#db)return Promise.reject(Error('Database is not open'));
+    return new Promise((resolve,reject)=>{
+      const tx=this.#db.transaction(STORES,'readwrite'),gameplay=tx.objectStore('gameplay'),meta=tx.objectStore('meta');
+      const protectedStores=STORES.filter(name=>!['gameplay','meta','settings'].includes(name));
+      const checks=[gameplay.get('primary'),gameplay.count(),meta.getAll(),...protectedStores.map(name=>tx.objectStore(name).count())];
+      let pending=checks.length,failure;
+      for(const check of checks)check.onsuccess=()=>{
+        if(--pending)return;
+        try{
+          checkApproval();
+          if(checks[0].result?.state?.mind||checks[0].result?.state?.tombstones?.length||checks[1].result>(checks[0].result?1:0)||checks[2].result.some(item=>item.id!=='schema')||checks.slice(3).some(r=>r.result!==0))throw Error('This browser contains an existing identity or archived data. Nothing was changed.');
+          const m=state.mind;assertLivingIdentity(state,m.id);
+          if(identity.mindlingId!==m.id||record.id!==m.id||timeline.head?.id!==timelineHeadId(record.fingerprint)||memory.head&&memory.head.id!==memoryHeadId(record.fingerprint)||development.head&&development.head.id!==developmentHeadId(record.fingerprint))throw Error('Migration identity or ledger mismatch.');
+          checkApproval();
+          gameplay.put({id:'primary',state});tx.objectStore('mindling').add(dashboardStateRecord(m));tx.objectStore('life').add(dashboardLife(state));
+          tx.objectStore('identity').add({...identity,id:'local-identity'});tx.objectStore('identity').add({...identity,id:'mindling:'+m.id});addQdna(tx,record);
+          for(const [name,items] of [['neurons',m.nodes],['synapses',m.synapses],['memories',m.memories],['energyJournal',journal],['qdnaEvents',timeline.events],['qdnaMemorySeals',memory.seals],['qdnaDevelopmentSeals',development.seals]])for(const item of items)tx.objectStore(name).add(item);
+          for(const head of [timeline.head,memory.head,development.head])if(head)meta.add(head);
+        }catch(error){failure=error;tx.abort();}
+      };
+      tx.oncomplete=()=>resolve(state);
+      tx.onabort=()=>reject(failure||tx.error||Error('Migration could not be saved. Existing data was preserved.'));
+    });
+  }
   // Public verification projection: never reads the classical identity/private-key store.
   readLegacyPublicRecord(id) {
     if(!this.#db)return Promise.reject(Error('Database is not open'));

@@ -212,7 +212,7 @@ export class MindlingApp extends EvolutionPreview {
       });
       if (this.disposed) return;
       this.onboarding.hide();this.view.claimRenderer();this.dashboard.openDashboard(); this.dashboard.show(); this.renderState();void this.paymentClient.initializeWallet();document.querySelector('#mindling-input').focus();
-    },{three:this.view.three});
+    },{three:this.view.three,migrationDb:!this.state.mind?this.db:null});
     this.onboarding.show();
   }
 
