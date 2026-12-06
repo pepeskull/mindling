@@ -91,7 +91,8 @@ async function runExchangeDiagnostics(store,clock=Date.now){
    ensure(await rejects(()=>exchange.verifyExchange(wire,{scope:'sandbox',now})));
    const bytes=decodeBytes(wire.signatures.postQuantum,3309);bytes[0]^=1;
    ensure((await submit(transfer,{...wire,signatures:{...wire.signatures,postQuantum:base64url(bytes)}})).code===400);
-   const sandbox=await exchange.signExchange({identity:a.identity,record:a.record,recipient:b.record.fingerprint,kind:'memory-query',profile:{scope:'sandbox',topic},guard,now:++now});
+   const isolated=await createSandboxAgent(3);
+   const sandbox=await exchange.signExchange({identity:isolated.identity,record:isolated.record,recipient:b.record.fingerprint,kind:'memory-query',profile:{scope:'sandbox',topic},guard,now:++now});
    ensure((await submit(transfer,sandbox)).code===400);
    now+=300001;ensure((await submit(transfer,wire)).code===400);ensure((await submit(transfer,await query(a,b))).code===410);
   });
