@@ -15,4 +15,6 @@
 
 .site-footer .research-access-switch button::before{display:none}
 
-.integration-hub .network-passport{position:relative;z-index:2;margin-top:8px;padding:6px 12px;border:1px solid var(--border-subtle);border-radius:6px;background:var(--accent-muted);color:var(--accent);font-size:10px;cursor:pointer;pointer-events:auto}.integration-hub .network-passport[hidden]{display:none}
+.integration-panel>header .network-passport{flex:none;white-space:nowrap;padding:6px 12px;border:1px solid var(--border-subtle);border-radius:6px;background:var(--accent-muted);color:var(--accent);font-size:10px;cursor:pointer;pointer-events:auto}.integration-panel>header .network-passport[hidden]{display:none}
+
+.integration-panel>header .network-passport:hover{border-color:var(--accent)}
