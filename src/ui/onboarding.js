@@ -1,5 +1,6 @@
 import { OnboardingNetwork } from './onboarding-network.js';
 import { PATHWAYS } from '../pathways/pathways.js';
+import {bindMigrationImport} from './qdna-migration-view.js';
 const DIMENSIONS = [
   ["thinkingStyle", "Thinking style", "Creative", "Logical"],
   ["uncertaintyStyle", "Approach to the unknown", "Exploratory", "Cautious"],
@@ -21,14 +22,14 @@ export class Onboarding {
   #host; #onCreate; #step = 0; #busy = false;
   #draft = { pathways: [], dimensions: Object.fromEntries(DIMENSIONS.map(([key]) => [key, 0.5])), name: "" };
 
-  constructor(host, onCreate) { this.#host = host; this.#onCreate = onCreate; }
+  constructor(host, onCreate, {migrationDb=null}={}) { this.#host = host; this.#onCreate = onCreate;this.migrationDb=migrationDb; }
   show() {
     this.#host.hidden=false;document.querySelector('#app').classList.add('onboarding-active');
     this.chrome=document.querySelector('.dashboard-chrome');this.chromeWasInert=this.chrome.inert;this.chrome.inert=true;
     this.#host.innerHTML='<div class="onboarding-brand"><a href="/" aria-label="Play Mindling"><img src="./logo.png" alt="" width="25" height="25">PLAY MINDLING</a><details class="onboarding-help"><summary aria-label="Help with setup">?</summary><p>Create your Mindling locally. Choose at least three origin interests, shape its tendencies and give it a name. Existing saved Mindlings open their Dashboard directly.</p></details></div><div class="onboarding-experience"><div class="onboarding-network" aria-hidden="true"></div><div data-onboarding-content></div><ol class="onboarding-progress" aria-label="Setup progress"></ol></div>';
     this.content=this.#host.querySelector('[data-onboarding-content]');this.network=new OnboardingNetwork(this.#host.querySelector('.onboarding-network'));this.#render();
   }
-  hide() { this.network?.destroy();this.network=null;this.#host.hidden=true;this.#host.replaceChildren();document.querySelector('#app').classList.remove('onboarding-active');if(this.chrome)this.chrome.inert=this.chromeWasInert; }
+  hide() { this.migrationAbort?.abort();this.network?.destroy();this.network=null;this.#host.hidden=true;this.#host.replaceChildren();document.querySelector('#app').classList.remove('onboarding-active');if(this.chrome)this.chrome.inert=this.chromeWasInert; }
 
   #render() {
     const steps = [this.#welcome, this.#pathways, this.#personality, this.#name, this.#review];
@@ -41,7 +42,7 @@ export class Onboarding {
     const focus=this.content.querySelector("button:not([disabled]), input");focus?.focus({preventScroll:focus.tagName!=='INPUT'});
   }
 
-  #welcome() { return `<p class="onboarding-kicker">MINDLING</p><h1 id="onboarding-title">A mind begins with you.</h1><div class="onboarding-actions"><button class="primary" data-next>Begin</button></div>`; }
+  #welcome() { return `<p class="onboarding-kicker">MINDLING</p><h1 id="onboarding-title">A mind begins with you.</h1><div class="onboarding-actions"><button class="primary" data-next>Begin</button></div>${this.migrationDb?'<div class="onboarding-actions"><button type="button" data-import-mindling>Import existing Mindling</button></div>':''}`; }
   #pathways() {
     const choices = PATHWAYS.map(pathway => `<button type="button" class="pathway-choice${this.#draft.pathways.includes(pathway) ? " selected" : ""}" aria-pressed="${this.#draft.pathways.includes(pathway)}" data-pathway="${pathway}">${pathway}</button>`).join("");
     return `<p class="onboarding-step">01 / Pathways</p><h1 id="onboarding-title">Where will it look first?</h1><div class="pathway-grid">${choices}</div><p class="selection-count" aria-live="polite"><strong>${this.#draft.pathways.length}</strong> selected · minimum 3</p>${this.#actions(this.#draft.pathways.length < 3)}`;
@@ -60,6 +61,7 @@ export class Onboarding {
   #dimensionLabel(value, low, high) { return value < .4 ? low : value > .6 ? high : "Balanced"; }
 
   #bind() {
+    this.#host.querySelector('[data-import-mindling]')?.addEventListener('click',()=>{this.migrationAbort?.abort();this.migrationAbort=new AbortController();const host=document.createElement('section');host.className='onboarding-card migration-import-card';this.content.replaceChildren(host);bindMigrationImport(host,this.migrationDb,()=>{this.migrationAbort.abort();this.#render();},this.migrationAbort.signal);});
     this.#host.querySelector("[data-next]")?.addEventListener("click", () => { this.#step += 1; this.#render(); });
     this.#host.querySelector("[data-back]")?.addEventListener("click", () => { this.#step -= 1; this.#render(); });
     this.#host.querySelectorAll("[data-pathway]").forEach(button => button.addEventListener("click", () => {

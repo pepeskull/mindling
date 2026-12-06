@@ -72,6 +72,14 @@ export async function matchesPostQuantumKey(envelope, manifest) {
   finally { secretKey.fill(0); }
 }
 
+// Only the explicitly approved encrypted migration workflow uses this internal callback.
+export async function withMigrationPostQuantumKey(envelope,manifest,assertAuthorized,encrypt){
+  await assertAuthorized();
+  const secret=await openPostQuantumKey(envelope,manifest);
+  if(!secret)throw Error('The saved post-quantum key is unavailable.');
+  try{if(base64url(ml_dsa65.getPublicKey(secret))!==manifest.keys.postQuantum)throw Error('Post-quantum key mismatch.');await assertAuthorized();return await encrypt(secret);}
+  finally{secret.fill(0);}
+}
 export async function signSealedPostQuantum(message, envelope, manifest, assertAuthorized) {
   const secretKey = await openPostQuantumKey(envelope, manifest);
   if (!secretKey) throw Error('The saved post-quantum key is unavailable.');
