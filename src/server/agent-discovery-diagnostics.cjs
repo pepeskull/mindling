@@ -6,7 +6,7 @@ const CHECKS=['Redis connectivity','Hybrid signature verification','Local eligib
 const ensure=value=>{if(!value)throw Error('Diagnostic assertion failed');};
 const hash=value=>createHash('sha256').update(value).digest();
 function authorized(header,secret){
- return typeof secret==='string'&&secret.length>=32&&typeof header==='string'&&header.length<=1024&&header.startsWith('Bearer ')&&timingSafeEqual(hash(header.slice(7)),hash(secret));
+ return typeof secret==='string'&&secret.length>=10&&typeof header==='string'&&header.length<=1024&&header.startsWith('Bearer ')&&timingSafeEqual(hash(header.slice(7)),hash(secret));
 }
 async function runDiagnostics(store,clock=Date.now){
  const checks=CHECKS.map(label=>({label,status:'skipped'}));
@@ -99,8 +99,22 @@ function diagnosticsHandler({secret=()=>process.env.MINDLING_NETWORK_DIAGNOSTICS
  return async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   if(req.method!=='POST')return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
-  if(!authorized(req.headers.authorization,secret()))return res.status(401).json({error:'DIAGNOSTICS_AUTH_REQUIRED'});
-  try{return res.status(200).json(await runDiagnostics(storeFactory(randomBytes(16).toString('hex'))));}
+  const configured=secret();
+  if(typeof configured!=='string'||configured.length<10)return res.status(401).json({error:'DIAGNOSTICS_AUTH_REQUIRED'});
+  try{
+   const store=storeFactory(randomBytes(16).toString('hex'));
+   // Count every attempt before comparing credentials, including successful ones.
+   // Shared Redis counters work across serverless instances. Use the same
+   // Vercel client-IP source as production discovery; no arbitrary XFF input.
+   const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
+   const now=Date.now(),key='diagnostics-auth:'+hash(ip).toString('hex');
+   if(!await store.rate(key,now,5)){
+    res.setHeader('Retry-After',String(Math.ceil((60000-now%60000)/1000)));
+    return res.status(429).json({error:'DIAGNOSTICS_RATE_LIMITED'});
+   }
+   if(!authorized(req.headers.authorization,configured))return res.status(401).json({error:'DIAGNOSTICS_AUTH_REQUIRED'});
+   return res.status(200).json(await runDiagnostics(store));
+  }
   catch{return res.status(503).json({error:'DIAGNOSTICS_UNAVAILABLE'});}
  };
 }
