@@ -6,7 +6,7 @@ import { renderSealDetail, sealLabel } from './memory-seal-detail.js';
 import {bindPassport} from './qdna-passport-view.js';
 
 export class QdnaView {
-  constructor(root, onCheck, signal, { db, activeMindling, activeName = () => '' }) {
+  constructor(root, onCheck, signal, { db, activeMindling, activeName = () => '', activeStage = () => null }) {
     this.root = root;
     this.memorySealDb = db; this.memorySealMindling = activeMindling;
     this.selectedSealId = null;
@@ -37,7 +37,7 @@ export class QdnaView {
       if (step) this.helix.verificationStep(step);
       else { this.helix.setState(visual.state, visual.result); this.helix.setTrustedMatch(Boolean(visual.trusted)); }
     }, signal);
-    this.activeName=activeName;
+    this.activeName=activeName;this.activeStage=activeStage;
     this.passport=bindPassport(this.find('#qdna-passport-panel'),db,()=>{
       const id=activeMindling(),fingerprint=this.localVisual.result?.manifest.qdnaFingerprint;
       return !root.hidden&&this.mode==='passport'&&id&&id===this.mindlingId&&this.localVisual.state==='verified'&&fingerprint?{id,fingerprint}:null;
@@ -108,9 +108,9 @@ export class QdnaView {
   drawImprint(fingerprint) {
     if(this.imprintFingerprint===fingerprint)return;
     this.imprintFingerprint=fingerprint;
-    const svg = this.find('[data-imprint]'); svg.replaceChildren();
+    const svg = this.find('[data-imprint]'),passportSvg=this.find('[data-passport-imprint]'); svg.replaceChildren();passportSvg.replaceChildren();
     if (!/^[a-f0-9]{96}$/i.test(fingerprint)) return;
-    for (let i=0;i<16;i++) { const n=parseInt(fingerprint.slice(i*6,i*6+6),16); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); for(const [k,val] of Object.entries({cx:60,cy:60,r:8+i*3,fill:'none',stroke:'currentColor','stroke-width':1+n%2,'stroke-opacity':.3+(n%50)/100,'stroke-dasharray':(2+n%17)+' '+(3+(n>>5)%13),transform:'rotate('+(n%360)+' 60 60)'})) c.setAttribute(k,val); svg.append(c); }
+    for (let i=0;i<16;i++) { const n=parseInt(fingerprint.slice(i*6,i*6+6),16); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); for(const [k,val] of Object.entries({cx:60,cy:60,r:8+i*3,fill:'none',stroke:'currentColor','stroke-width':1+n%2,'stroke-opacity':.3+(n%50)/100,'stroke-dasharray':(2+n%17)+' '+(3+(n>>5)%13),transform:'rotate('+(n%360)+' 60 60)'})) c.setAttribute(k,val); svg.append(c);passportSvg.append(c.cloneNode(true)); }
   }
 
   setMode(mode) {
@@ -124,7 +124,7 @@ export class QdnaView {
     this.find('#qdna-certificate-panel').hidden = mode !== 'certificate';
     this.find('#qdna-seal-panel').hidden = mode !== 'seal';
     this.find('#qdna-passport-panel').hidden=mode!=='passport';
-    if(mode==='passport'){this.find('[data-passport-name]').textContent=this.activeName()||'Agent Passport';this.passport.update();}
+    if(mode==='passport')this.updatePassport();
     this.memorySealToken = null;
     if (mode === 'seal') this.refreshMemorySeal();
     for (const [name, panel] of this.v2Panels) panel.hidden = name !== mode;
@@ -157,8 +157,14 @@ export class QdnaView {
     renderSealDetail(host,finding);host.hidden=!finding;
   }
 
+  updatePassport(){
+    this.passport.updateCard({name:this.activeName(),id:this.mindlingId,stage:this.activeStage(),verified:this.localVisual.state==='verified'&&Boolean(this.localVisual.result?.valid)});
+    this.passport.update();
+  }
+
   refreshMemorySeal() {
     if (this.root.hidden) return;
+    if(this.mode==='passport'){this.updatePassport();return;}
     if (this.mode === 'timeline') { this.living.refreshTimeline(); return; }
     if (this.mode !== 'seal') return;
     const panel = this.find('#qdna-seal-panel'), id = this.memorySealMindling();
@@ -209,7 +215,7 @@ export class QdnaView {
     this.root.hidden = !visible;
     this.helix.setVisible(visible);
     if (visible && this.v2Panels.has(this.mode)) this.living.show(this.mode);
-    if (visible) {this.refreshMemorySeal();this.passport.update();} else this.memorySealToken = null;
+    if (visible) {this.refreshMemorySeal();} else this.memorySealToken = null;
   }
 
   progress(step) {
@@ -258,7 +264,7 @@ export class QdnaView {
       `${result.manifest.activation === 'genesis' ? 'Genesis' : 'Migration'} · ${new Date(result.manifest.activatedAt).toLocaleDateString()} · Certificate v${result.manifest.version}` : '';
     this.feedback.textContent = '';
     this.living.updateControls();
-    this.find('[data-passport-name]').textContent=this.activeName()||'Agent Passport';this.passport.update();
+    this.updatePassport();
     if (this.mode === 'identity') this.syncHelix();
   }
 
