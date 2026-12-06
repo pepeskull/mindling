@@ -1,0 +1,22 @@
+const labels=['Redis connectivity','Hybrid signature verification','Local eligibility guards','Agent registration','Mutual discovery','Replay and tamper protection','Presence expiration (advanced test clock)','Public data only','Test registry cleanup'];
+const form=document.querySelector('form'),input=document.querySelector('#token'),button=form.querySelector('button'),status=document.querySelector('#status'),list=document.querySelector('#checks'),score=document.querySelector('#score');
+const rows=labels.map(label=>{const row=document.createElement('li'),name=document.createElement('span'),value=document.createElement('span');name.textContent=label;value.textContent='Awaiting test';row.append(name,value);list.append(row);return {row,value};});
+function display(i,state){const {row,value}=rows[i];row.dataset.status=state;value.textContent=({passed:'Passed',failed:'Failed',skipped:'Not run',running:'Testing…'})[state]||'Awaiting test';}
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ let token=input.value;input.value='';button.disabled=true;input.disabled=true;score.textContent='0 / 9';
+ rows.forEach((_,i)=>display(i,'running'));status.textContent='Running isolated server diagnostics…';
+ try{
+  const response=await fetch('/api/mindling/network-diagnostics',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(65000)});
+  token='';
+  if(response.status===401)throw Error('Access denied. Check the diagnostics token and deployment configuration.');
+  if(!response.ok)throw Error('Diagnostics unavailable. Check the network Redis configuration.');
+  const result=await response.json();
+  if(!Array.isArray(result.checks)||result.checks.length!==labels.length||result.checks.some((check,i)=>check.label!==labels[i]||!['passed','failed','skipped'].includes(check.status)))throw Error('Unexpected diagnostic result.');
+  result.checks.forEach((check,i)=>display(i,check.status));
+  const passed=result.checks.filter(check=>check.status==='passed').length;
+  score.textContent=passed+' / '+labels.length;
+  status.textContent=passed===labels.length&&result.passed===true?'All server diagnostics passed. Real browser testing remains.':'Some checks failed or could not run. Review the results below.';
+ }catch(error){rows.forEach((_,i)=>display(i,'skipped'));status.textContent=error instanceof Error?error.message:'Diagnostics unavailable.';}
+ finally{token='';button.disabled=false;input.disabled=false;}
+});
