@@ -24,11 +24,12 @@ for _,id in ipairs(ids) do
 end
 return out
 `;
+const HANDSHAKE="\nlocal now=tonumber(ARGV[1])\nlocal sender=ARGV[2]\nlocal recipient=ARGV[3]\nlocal created=tonumber(ARGV[4])\nlocal expiry=tonumber(ARGV[5])\nlocal a=tonumber(redis.call('ZSCORE',KEYS[1],sender) or '0')\nlocal b=tonumber(redis.call('ZSCORE',KEYS[1],recipient) or '0')\nif a<=now or b<=now then return {-3} end\nlocal prior=redis.call('HGET',KEYS[2],sender..':created')\nif prior and tonumber(prior)>=created then return {-1} end\nredis.call('HSET',KEYS[2],sender,ARGV[6],sender..':created',created,sender..':expiry',expiry)\nredis.call('EXPIRE',KEYS[2],180)\nlocal other=redis.call('HGET',KEYS[2],recipient)\nlocal otherExpiry=tonumber(redis.call('HGET',KEYS[2],recipient..':expiry') or '0')\nif not other or otherExpiry<=now then return {0} end\nreturn {1,other,math.min(a,b,expiry,otherExpiry)}\n";
 function discoveryStore({url,token,fetcher=fetch,diagnosticRun=null}={}){
   if(diagnosticRun!==null&&(typeof diagnosticRun!=='string'||!/^[a-f0-9]{32}$/.test(diagnosticRun)))throw Error('Invalid diagnostic namespace');
   const base=diagnosticRun===null?PREFIX:'mindling:{agent-discovery-diagnostics-v1}:';
   const prefix=diagnosticRun===null?base:base+diagnosticRun+':';
-  const keys=['expiry','records','created'].map(key=>prefix+key);
+  const keys=['expiry','records','created'].map(key=>prefix+key),diagnosticPairs=new Set();
   if(typeof url!=='string'||!url.startsWith('https://')||!token)throw Error('Discovery storage unconfigured');
   async function command(parts){
     const response=await fetcher(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(parts),signal:AbortSignal.timeout(5000)});
@@ -38,7 +39,20 @@ function discoveryStore({url,token,fetcher=fetch,diagnosticRun=null}={}){
   }
   return {
     async rate(key,now,limit=30){return await command(['EVAL',RATE,1,base+'rate:'+key+':'+Math.floor(now/60000)])<=limit;},
-    async cleanup(){if(diagnosticRun===null)throw Error('Cannot clear production registry');await command(['DEL',...keys]);},
+    async cleanup(){if(diagnosticRun===null)throw Error('Cannot clear production registry');await command(['DEL',...keys,...diagnosticPairs]);},
+    async handshake(intent,wire,now){
+      const {sender,recipient,createdAt,expiresAt}=intent;
+      if(!/^[a-f0-9]{96}$/.test(sender)||!/^[a-f0-9]{96}$/.test(recipient)||sender===recipient)throw Error('Invalid handshake pair');
+      const pair=prefix+'handshake:'+ [sender,recipient].sort().join(':');
+      if(diagnosticRun!==null)diagnosticPairs.add(pair);
+      const result=await command(['EVAL',HANDSHAKE,2,keys[0],pair,now,sender,recipient,createdAt,expiresAt,JSON.stringify(wire)]);
+      if(!Array.isArray(result))throw Error('Invalid handshake response');
+      if(result[0]===-1)return {status:409};
+      if(result[0]===-3)return {status:410};
+      if(result[0]===0)return {status:200,peer:null};
+      if(result[0]===1&&typeof result[1]==='string'&&Number.isSafeInteger(result[2]))return {status:200,peer:JSON.parse(result[1]),expiresAt:result[2]};
+      throw Error('Invalid handshake response');
+    },
     async register(presence,wire,now){
       const result=await command(['EVAL',REGISTER,3,...keys,now,presence.expiresAt,presence.fingerprint,presence.createdAt,JSON.stringify(wire)]);
       if(!Array.isArray(result))throw Error('Invalid discovery store response');

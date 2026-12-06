@@ -1,13 +1,16 @@
-const labels=['Redis connectivity','Hybrid signature verification','Local eligibility guards','Agent registration','Mutual discovery','Replay and tamper protection','Presence expiration (advanced test clock)','Public data only','Test registry cleanup'];
+const discoveryLabels=['Redis connectivity','Hybrid signature verification','Local eligibility guards','Agent registration','Mutual discovery','Replay and tamper protection','Presence expiration (advanced test clock)','Public data only','Test registry cleanup'];
+const handshakeLabels=['Redis connectivity','Hybrid handshake signatures','One-sided intent stays pending','Reciprocal consent establishes connection','Recipient binding and tamper protection','Replay protection','Autonomous selection policy','Lease and presence expiration (advanced clock)','Isolated cleanup'];
 const form=document.querySelector('form'),input=document.querySelector('#token'),button=form.querySelector('button'),status=document.querySelector('#status'),list=document.querySelector('#checks'),score=document.querySelector('#score');
-const rows=labels.map(label=>{const row=document.createElement('li'),name=document.createElement('span'),value=document.createElement('span');name.textContent=label;value.textContent='Awaiting test';row.append(name,value);list.append(row);return {row,value};});
+const suite=document.querySelector('#suite');let labels=discoveryLabels,rows=[];
+function reset(){labels=suite.value==='handshake'?handshakeLabels:discoveryLabels;list.replaceChildren();rows=labels.map(label=>{const row=document.createElement('li'),name=document.createElement('span'),value=document.createElement('span');name.textContent=label;value.textContent='Awaiting test';row.append(name,value);list.append(row);return {row,value};});score.textContent='0 / '+labels.length;status.textContent='Awaiting test. No gameplay or payment data is accessed.';}
+suite.addEventListener('change',reset);reset();
 function display(i,state){const {row,value}=rows[i];row.dataset.status=state;value.textContent=({passed:'Passed',failed:'Failed',skipped:'Not run',running:'Testing…'})[state]||'Awaiting test';}
 form.addEventListener('submit',async event=>{
  event.preventDefault();
- let token=input.value;input.value='';button.disabled=true;input.disabled=true;score.textContent='0 / 9';
+ let token=input.value;input.value='';button.disabled=true;input.disabled=true;suite.disabled=true;score.textContent='0 / 9';
  rows.forEach((_,i)=>display(i,'running'));status.textContent='Running isolated server diagnostics…';
  try{
-  const response=await fetch('/api/mindling/network-diagnostics',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(65000)});
+  const response=await fetch('/api/mindling/network-diagnostics',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({mode:suite.value}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(65000)});
   token='';
   if(response.status===429)throw Error('Too many access attempts. Try again in about one minute.');
   if(response.status===401)throw Error('Access denied. Check the diagnostics token and deployment configuration.');
@@ -19,5 +22,5 @@ form.addEventListener('submit',async event=>{
   score.textContent=passed+' / '+labels.length;
   status.textContent=passed===labels.length&&result.passed===true?'All server diagnostics passed. Real browser testing remains.':'Some checks failed or could not run. Review the results below.';
  }catch(error){rows.forEach((_,i)=>display(i,'skipped'));status.textContent=error instanceof Error?error.message:'Diagnostics unavailable.';}
- finally{token='';button.disabled=false;input.disabled=false;}
+ finally{token='';button.disabled=false;input.disabled=false;suite.disabled=false;}
 });

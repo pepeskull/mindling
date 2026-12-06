@@ -57,6 +57,9 @@
     },
     "api/mindling/network-diagnostics.js": {
       "maxDuration": 60
+    },
+    "api/mindling/handshake.js": {
+      "maxDuration": 30
     }
   }
 }

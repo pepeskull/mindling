@@ -73,10 +73,22 @@ export class NetworkSimulation {
     this.ownerStage=stage;this.reset();
     this.peers=Array.from({length:BUDGET.remoteBrains},(_,i)=>({...(eligible(nodes[i])?nodes[i]:{id:null,stage:null}),state:'DISCONNECTED',visibility:0,link:0,outgoing:-1,incoming:-1,reaction:0}));
   }
-  start() { if (this.ownerStage!==7 || !this.peers.some(eligible) || this.state !== "DISCONNECTED") return false; this.elapsed = 0; this.fade = 1; this.state = "DISCOVERING"; }
+  setLivePeers(stage,nodes,now=Date.now()) {
+    this.liveMode=true;this.ownerStage=stage;this.stopping=false;
+    const live=stage===7?nodes.filter(p=>eligible(p)&&p.expiresAt>now).slice(0,BUDGET.remoteBrains):[];
+    const key=live.map(p=>p.id).join('|');
+    const changed=this.liveKey!==key||this.peers.some((p,i)=>p.id!==(live[i]?.id??null));
+    if(changed){
+      this.liveKey=key;
+      this.peers=Array.from({length:BUDGET.remoteBrains},(_,i)=>({...live[i]||{id:null,stage:null},state:live[i]?'CONNECTED':'DISCONNECTED',visibility:live[i]?1:0,link:live[i]?1:0,outgoing:-1,incoming:-1,reaction:0}));
+    }else live.forEach((p,i)=>{this.peers[i].expiresAt=p.expiresAt;});
+    this.state=live.length?'CONNECTED':'DISCONNECTED';this.fade=live.length?1:0;
+  }
+  start() { if (this.liveMode) return false; if (this.ownerStage!==7 || !this.peers.some(eligible) || this.state !== "DISCONNECTED") return false; this.elapsed = 0; this.fade = 1; this.state = "DISCOVERING"; }
   stop() { if (this.state === "DISCONNECTED" || this.stopping) return; this.stopping = true; this.state = "DISCONNECTING"; }
   reset() { this.state = "DISCONNECTED"; this.elapsed = 0; this.fade = 0; this.stopping = false; for (const p of this.peers) Object.assign(p, { state: "DISCONNECTED", visibility: 0, link: 0, outgoing: -1, incoming: -1, reaction: 0 }); }
   tick(delta) {
+    if(this.liveMode)return; // Only authenticated leases control live edges; never generate simulated packets.
     if (this.ownerStage!==7){this.reset();return;}
     if (this.state === "DISCONNECTED") return;
     if (this.stopping) { this.fade = Math.max(0, this.fade - delta / 1.2); if (!this.fade) this.reset(); return; }
