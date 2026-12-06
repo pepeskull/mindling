@@ -571,3 +571,7 @@
 @media(prefers-reduced-motion:reduce){.qdna-life-symbol,.qdna-life-symbol *{animation:none!important;transition:none!important;stroke-dashoffset:0}}
 /* Field-level migration feedback, independent from background refresh. */
 .qdna-migration .migration-field-hint{margin:5px 0 12px;font-size:11px;line-height:1.4;color:var(--text-secondary)}.qdna-migration .migration-field-hint[data-state=error]{color:#e3a4a4}.qdna-migration .migration-field-hint[data-state=valid]{color:var(--accent)}.qdna-page .qdna-details .qdna-migration input[aria-invalid=true]{border-color:#b97575}.migration-action-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:8px;margin-top:16px;align-items:stretch}.qdna-page .qdna-details .migration-action-row button{margin:0;min-width:0;white-space:normal;line-height:1.35}
+
+/* Inspect verifies automatically; reserve manual retry for recovery. */
+#qdna-identity-panel .qdna-actions [data-qdna-check][hidden]{display:none!important}
+#qdna-identity-panel .qdna-actions [data-qdna-export]{grid-column:1/-1;background:var(--accent-muted);color:var(--accent)}
