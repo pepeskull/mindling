@@ -29,6 +29,7 @@ import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { localNetworkStatus } from '../network/agent-network-runtime.js';
 import { AgentDiscovery } from '../network/agent-discovery.js';
+import {messageText} from '../network/agent-conversation.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
 // Share rendering and pure gameplay rules, never preview fixtures, time or wallets.
@@ -312,6 +313,7 @@ export class MindlingApp extends EvolutionPreview {
     if(!panel)return;
     const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
     panel.hidden=!active;
+    this.renderConversations();
     const status=document.querySelector('.social-status em');
     const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
     const connected=discovery.connections.filter(peer=>peer.expiresAt>Date.now());
@@ -333,10 +335,35 @@ export class MindlingApp extends EvolutionPreview {
     }));}
   }
 
+  renderConversations() {
+    const panel=document.querySelector('[data-agent-conversations]');
+    if(!panel||!this.agentDiscovery)return;
+    const d=this.agentDiscovery,own=this.agentNetworkStatus?.context?.fingerprint,now=Date.now();
+    const connected=own?d.connections.filter(c=>c.expiresAt>now):[];
+    panel.hidden=!connected.length;
+    const groups=connected.map(c=>({id:c.id,fingerprint:c.fingerprint,messages:(d.conversations.get(c.fingerprint)||[]).filter(m=>m.expiresAt>now)}));
+    const key=JSON.stringify(groups.map(g=>[g.fingerprint,g.messages.map(m=>m.id)]));
+    if(key===this.conversationRenderKey)return;
+    this.conversationRenderKey=key;
+    const list=panel.querySelector('[data-conversation-list]');
+    list.replaceChildren(...groups.map(g=>{
+      const section=document.createElement('section'),heading=document.createElement('h3'),state=document.createElement('small');
+      heading.textContent=g.id;state.textContent=g.messages.length===3?'Conversation completed':g.messages.length?'Conversation in progress':'Awaiting first message';section.append(heading,state);
+      for(const m of g.messages){
+        const row=document.createElement('div'),name=document.createElement('small'),text=document.createElement('p');
+        row.className='agent-conversation-message';if(m.sender===own)row.dataset.own='true';
+        name.textContent=m.sender===own?'Your Mindling':m.mindlingId;text.textContent=messageText(m.profile);
+        row.append(name,text);section.append(row);
+      }
+      return section;
+    }));
+  }
+
   refreshNetwork() {
     const n=this.timeline.network;
     const connections=this.agentNetworkStatus?.context&&this.agentDiscovery?this.agentDiscovery.connections:[];
     n.setLivePeers(this.timeline.stage,connections.map(p=>({...p,id:p.fingerprint,name:p.id,stage:7,lifeState:'ALIVE',demo:false,connections:[]})));
+    if(this.agentDiscovery&&n.liveMode)n.setLiveTraffic(this.agentDiscovery.traffic);
     this.external?.refresh();
   }
 

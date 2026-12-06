@@ -25,6 +25,7 @@ end
 return out
 `;
 const HANDSHAKE="\nlocal now=tonumber(ARGV[1])\nlocal sender=ARGV[2]\nlocal recipient=ARGV[3]\nlocal created=tonumber(ARGV[4])\nlocal expiry=tonumber(ARGV[5])\nlocal a=tonumber(redis.call('ZSCORE',KEYS[1],sender) or '0')\nlocal b=tonumber(redis.call('ZSCORE',KEYS[1],recipient) or '0')\nif a<=now or b<=now then return {-3} end\nlocal prior=redis.call('HGET',KEYS[2],sender..':created')\nif prior and tonumber(prior)>=created then return {-1} end\nredis.call('HSET',KEYS[2],sender,ARGV[6],sender..':created',created,sender..':expiry',expiry)\nredis.call('EXPIRE',KEYS[2],180)\nlocal other=redis.call('HGET',KEYS[2],recipient)\nlocal otherExpiry=tonumber(redis.call('HGET',KEYS[2],recipient..':expiry') or '0')\nif not other or otherExpiry<=now then return {0} end\nreturn {1,other,math.min(a,b,expiry,otherExpiry)}\n";
+const CONVERSATION="\nlocal now=tonumber(ARGV[1])\nlocal sender=ARGV[2]\nlocal recipient=ARGV[3]\nlocal created=tonumber(ARGV[4])\nlocal expiry=tonumber(ARGV[5])\nlocal id=ARGV[6]\nlocal action=ARGV[7]\nlocal topic=ARGV[8]\nlocal previous=ARGV[9]\nlocal wire=ARGV[10]\nlocal low=ARGV[11]\nlocal high=ARGV[12]\nlocal a=tonumber(redis.call('ZSCORE',KEYS[1],sender) or '0')\nlocal b=tonumber(redis.call('ZSCORE',KEYS[1],recipient) or '0')\nlocal sa=tonumber(redis.call('HGET',KEYS[2],sender..':expiry') or '0')\nlocal sb=tonumber(redis.call('HGET',KEYS[2],recipient..':expiry') or '0')\nif math.min(a,b,sa,sb)<=now then return {-3} end\nlocal prior=tonumber(redis.call('HGET',KEYS[3],sender..':request') or '-1')\nif prior>=created then return {-1} end\nredis.call('HSET',KEYS[3],sender..':request',created)\nredis.call('EXPIRE',KEYS[3],330)\nlocal n=tonumber(redis.call('HGET',KEYS[3],'count') or '0')\nlocal firstExpiry=tonumber(redis.call('HGET',KEYS[3],'firstExpiry') or '0')\nif n>0 and firstExpiry<=now then\n redis.call('HDEL',KEYS[3],'count','firstExpiry','topic','last','lastCreated','wire:1','wire:2','wire:3')\n n=0\nend\nif n>0 and redis.call('HGET',KEYS[3],'topic')~=topic then return {-2} end\nlocal accepted=0\nif action~='observe' then\n local actions={'greet','reply','close'}\n local expectedSender=low\n if n==1 then expectedSender=high end\n local last=redis.call('HGET',KEYS[3],'last') or ''\n local lastCreated=tonumber(redis.call('HGET',KEYS[3],'lastCreated') or '0')\n if n>=3 or action~=actions[n+1] or sender~=expectedSender or previous~=last or created<lastCreated then return {-2} end\n if n==0 then redis.call('HSET',KEYS[3],'firstExpiry',expiry,'topic',topic) end\n n=n+1\n redis.call('HSET',KEYS[3],'count',n,'last',id,'lastCreated',created,'wire:'..n,wire)\n accepted=1\nend\nlocal out={accepted}\nfor i=1,n do table.insert(out,redis.call('HGET',KEYS[3],'wire:'..i)) end\nreturn out\n";
 function discoveryStore({url,token,fetcher=fetch,diagnosticRun=null}={}){
   if(diagnosticRun!==null&&(typeof diagnosticRun!=='string'||!/^[a-f0-9]{32}$/.test(diagnosticRun)))throw Error('Invalid diagnostic namespace');
   const base=diagnosticRun===null?PREFIX:'mindling:{agent-discovery-diagnostics-v1}:';
@@ -40,6 +41,19 @@ function discoveryStore({url,token,fetcher=fetch,diagnosticRun=null}={}){
   return {
     async rate(key,now,limit=30){return await command(['EVAL',RATE,1,base+'rate:'+key+':'+Math.floor(now/60000)])<=limit;},
     async cleanup(){if(diagnosticRun===null)throw Error('Cannot clear production registry');await command(['DEL',...keys,...diagnosticPairs]);},
+    async conversation(message,wire,now){
+      const {sender,recipient,createdAt,expiresAt,id,profile}=message;
+      if(!/^[a-f0-9]{96}$/.test(sender)||!/^[a-f0-9]{96}$/.test(recipient)||sender===recipient)throw Error('Invalid conversation pair');
+      const pair=[sender,recipient].sort(),suffix=pair.join(':'),handshake=prefix+'handshake:'+suffix,conversation=prefix+'conversation:'+suffix;
+      if(diagnosticRun!==null)diagnosticPairs.add(conversation);
+      const result=await command(['EVAL',CONVERSATION,3,keys[0],handshake,conversation,now,sender,recipient,createdAt,expiresAt,id,profile.action,profile.topic,profile.previous??'',JSON.stringify(wire),...pair]);
+      if(!Array.isArray(result))throw Error('Invalid conversation response');
+      if(result[0]===-1)return {status:409};
+      if(result[0]===-2)return {status:409};
+      if(result[0]===-3)return {status:410};
+      if(![0,1].includes(result[0])||result.length>4)throw Error('Invalid conversation response');
+      return {status:200,accepted:result[0]===1,messages:result.slice(1).map(value=>JSON.parse(value))};
+    },
     async handshake(intent,wire,now){
       const {sender,recipient,createdAt,expiresAt}=intent;
       if(!/^[a-f0-9]{96}$/.test(sender)||!/^[a-f0-9]{96}$/.test(recipient)||sender===recipient)throw Error('Invalid handshake pair');

@@ -60,6 +60,9 @@
     },
     "api/mindling/handshake.js": {
       "maxDuration": 30
+    },
+    "api/mindling/conversation.js": {
+      "maxDuration": 30
     }
   }
 }
