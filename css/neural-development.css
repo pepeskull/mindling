@@ -87,3 +87,41 @@
 
 /* Development Seal uses the same discreet status row as Memory. */
 .development-view .development-seal-status{flex:none;align-self:flex-end}
+
+/* Compact direction panel; evidence remains available on demand. */
+.development-pathways .development-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0 10px}
+.development-pathways [data-adaptive-pathways]>section:first-child>.development-section-heading{margin-top:0}
+.development-pathways .development-section-heading h4{margin:0;font-size:11px}
+.development-pathways .development-info{position:relative;flex:none}
+.development-pathways .development-info summary{display:grid;place-items:center;cursor:pointer;color:var(--text-secondary);width:20px;height:20px;list-style:none}
+.development-pathways .development-info summary::-webkit-details-marker{display:none}
+.development-pathways .development-info svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.development-pathways .development-info-copy{position:absolute;z-index:3;right:0;top:20px;width:min(220px,58vw);margin:4px 0 0;padding:10px;background:var(--surface-deep);border:1px solid var(--border-hover);border-radius:8px;color:var(--text-secondary);font-size:10px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.development-pathways .development-live-pathways{margin:0 0 12px;gap:7px}
+.development-pathways .development-live-pathways li{align-items:center;gap:6px 8px}
+.development-pathways .development-direction-bar{display:block;width:100%;height:4px;border:0;border-radius:4px;background:var(--border-subtle);accent-color:var(--accent);appearance:none;overflow:hidden}
+.development-pathways .development-live-pathways .development-direction-bar{grid-column:1/-1}
+.development-pathways .development-direction-bar::-webkit-progress-bar{background:var(--border-subtle);border-radius:4px}
+.development-pathways .development-direction-bar::-webkit-progress-value{background:var(--accent);border-radius:4px}
+.development-pathways .development-direction-bar::-moz-progress-bar{background:var(--accent);border-radius:4px}
+.development-pathways .development-live-area{font-size:9px}
+.development-pathways .development-origin-dna{padding:0 0 12px;border-top:0}
+.development-pathways .development-origin-dna .development-section-heading{margin-top:12px}
+.development-pathways .development-origin-dna .development-pathway-list{margin-top:0}
+.development-specialization-list{display:grid;gap:0;list-style:none;margin:0;padding:0}
+.development-specialization-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border-subtle)}
+.development-specialization-copy{display:grid;gap:4px;min-width:0}
+.development-specialization-copy strong{font-size:10px;font-weight:500;overflow-wrap:anywhere}
+.development-specialization-copy small{font-size:9px;color:var(--text-secondary)}
+.development-specialization-copy .development-supported{color:var(--accent)}
+.development-evidence-units{font-size:9px;color:var(--text-secondary);font-variant-numeric:tabular-nums;text-align:right;flex:none}
+.development-evidence-details{margin:10px 0 0;font-size:10px;color:var(--text-secondary)}
+.development-evidence-details summary{cursor:pointer;width:fit-content}
+.development-evidence-details p{margin:8px 0;overflow-wrap:anywhere}
+.development-knowledge-areas li{align-items:center;gap:12px}
+.development-area-copy{display:grid;gap:6px;flex:1;min-width:0}
+.development-knowledge-areas strong{min-width:16px;text-align:right;color:var(--text-primary)}
+.development-pathways .development-events li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 0 12px 12px}
+.development-event-copy{display:grid;gap:3px;min-width:0}
+.development-pathways .development-event-copy strong{margin:0;font-size:10px;color:var(--text-primary);overflow-wrap:anywhere}
+.development-pathways .development-event-xp{color:var(--text-secondary);flex:none;font-variant-numeric:tabular-nums}

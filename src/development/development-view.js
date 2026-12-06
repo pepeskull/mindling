@@ -26,7 +26,7 @@ export class DevelopmentView {
         <section class="development-pathways development-panel" aria-labelledby="pathways-title">
           <div class="development-panel-heading"><div><p class="development-eyebrow">02 / DIRECTION</p><h3 id="pathways-title">Pathways & Learning</h3></div></div>
           <div class="development-panel-body"><div data-adaptive-pathways></div>
-            <h4>Acquired knowledge</h4><ul class="development-areas" data-development-areas></ul><p class="development-muted">Current memory counts by area. Specialization evidence is tracked separately.</p>
+            <div class="development-section-heading"><h4>Acquired knowledge</h4><details class="development-info"><summary aria-label="About acquired knowledge"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5 M12 8h.01"/></svg></summary><p class="development-info-copy">Current memory counts by area. Specialization evidence is tracked separately.</p></details></div><ul class="development-areas development-knowledge-areas" data-development-areas></ul>
             <h4>Recent development</h4><ol class="development-events" data-development-events></ol>
           </div>
         </section>
@@ -74,10 +74,11 @@ export class DevelopmentView {
     if (data.dailyXP === XP.daily) xp.append(element('p', 'Research paused — Daily XP limit reached', 'daily-xp-cap'));
     else if(data.researchAvailable&&!data.deceased)xp.append(element('p','Research available','daily-xp-cap'));
     const areas = this.root.querySelector('[data-development-areas]'); areas.replaceChildren();
-    for (const area of data.areas) { const item = element('li'); item.append(element('span', area.label), element('strong', String(area.count))); areas.append(item); }
+    const maxArea=Math.max(1,...data.areas.map(area=>area.count));
+    for (const area of data.areas) { const item=element('li'),copy=element('div',undefined,'development-area-copy'),bar=element('progress',undefined,'development-direction-bar');bar.max=maxArea;bar.value=area.count;bar.setAttribute('aria-label',area.label+': '+area.count+' memories, relative to largest area');copy.append(element('span',area.label),bar);item.append(copy,element('strong',String(area.count)));areas.append(item); }
     if (!data.areas.length) areas.append(element('li', 'No current knowledge areas yet.', 'development-muted'));
     const events = this.root.querySelector('[data-development-events]'); events.replaceChildren();
-    for (const event of data.events) { const item = element('li'), time = element('time', eventDate(event)); if (!event.simulated) time.dateTime = new Date(event.recordedAt ?? event.at).toISOString(); else time.title = 'The real save date was not recorded for this older preview event.'; item.append(time, element('strong', event.title), element('p', event.detail)); if (event.xp !== undefined && event.xp !== null) item.append(element('span', `${event.xp} XP recorded`)); events.append(item); }
+    for (const event of data.events.slice(0,5)) { const item=element('li'),copy=element('div',undefined,'development-event-copy'),time=element('time',eventDate(event));if(!event.simulated)time.dateTime=new Date(event.recordedAt??event.at).toISOString();else time.title='The real save date was not recorded for this older preview event.';copy.append(element('strong',event.detail||event.title),time);if(event.detail&&event.detail!==event.title)copy.append(element('span',event.title));item.append(copy);if(event.xp!==undefined&&event.xp!==null)item.append(element('span',`${event.xp>0?'+':''}${event.xp} XP`,'development-event-xp'));events.append(item); }
     if (!data.events.length) events.append(element('li', 'No development events recorded yet.', 'development-muted'));
   }
   destroy() { if (this.abort.signal.aborted) return; this.abort.abort(); this.pathways.destroy(); this.cloud.destroy(); this.state = null; this.life = null; this.data = null; this.root.replaceChildren(); }

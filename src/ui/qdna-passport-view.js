@@ -55,7 +55,10 @@ export function bindPassport(panel,db,active,signal){
   const renderMemories=()=>{
     memoryList.replaceChildren(...memoryOptions.map(item=>{
       const button=node('button',undefined,'passport-option passport-memory-choice');button.type='button';button.setAttribute('aria-pressed',String(memoryPicks.has(item.id)));
-      const copy=node('span',undefined,'passport-option-copy');copy.append(node('strong',item.title),node('small',item.legacy?'Legacy sealed':'Quantum sealed'));
+      button.dataset.seal=item.legacy?'legacy':'quantum';
+      const copy=node('span',undefined,'passport-option-copy'),seal=node('small');
+      seal.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6l-8-3Z M8 12l3 3 5-6"/></svg>';
+      seal.append(document.createTextNode(item.legacy?'Legacy sealed':'Quantum sealed'));copy.append(node('strong',item.title),seal);
       const mark=node('span',undefined,'passport-option-mark');mark.innerHTML='<span class="passport-unchecked"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18"/></svg></span><span class="passport-checked"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12l4 4L19 6"/></svg></span>';
       button.append(copy,mark);button.addEventListener('click',()=>{if(busy||memoryLoading)return;if(memoryPicks.has(item.id))memoryPicks.delete(item.id);else if(memoryPicks.size<MAX_PORTABLE_MEMORIES)memoryPicks.set(item.id,{id:item.id,hash:item.hash});else return;button.setAttribute('aria-pressed',String(memoryPicks.has(item.id)));cancelReview();memoryStatus.textContent=memoryPicks.size+' selected · Up to '+MAX_PORTABLE_MEMORIES;updateCount();controls();},{signal});return button;
     }));
