@@ -84,6 +84,19 @@ export class NetworkSimulation {
     }else live.forEach((p,i)=>{this.peers[i].expiresAt=p.expiresAt;});
     this.state=live.length?'CONNECTED':'DISCONNECTED';this.fade=live.length?1:0;
   }
+  setLiveTraffic(events,now=Date.now()) {
+    if(!this.liveMode)return;
+    for(const peer of this.peers){
+      peer.outgoing=-1;peer.incoming=-1;peer.reaction=0;
+      if(!peer.id||peer.state!=='CONNECTED')continue;
+      for(const event of events){
+        if(event.peer!==peer.id||event.until<=now||event.at>now)continue;
+        const progress=Math.max(0,Math.min(1,(now-event.at)/(event.until-event.at)));
+        if(event.direction==='outgoing')peer.outgoing=progress;
+        else if(event.direction==='incoming')peer.incoming=1-progress;
+      }
+    }
+  }
   start() { if (this.liveMode) return false; if (this.ownerStage!==7 || !this.peers.some(eligible) || this.state !== "DISCONNECTED") return false; this.elapsed = 0; this.fade = 1; this.state = "DISCOVERING"; }
   stop() { if (this.state === "DISCONNECTED" || this.stopping) return; this.stopping = true; this.state = "DISCONNECTING"; }
   reset() { this.state = "DISCONNECTED"; this.elapsed = 0; this.fade = 0; this.stopping = false; for (const p of this.peers) Object.assign(p, { state: "DISCONNECTED", visibility: 0, link: 0, outgoing: -1, incoming: -1, reaction: 0 }); }

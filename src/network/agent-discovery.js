@@ -2,13 +2,15 @@ import {makePresence,verifyPresence,rankDiscovered,MAX_PEERS,MAX_PRESENCE_BYTES}
 
 import {willingPeers,makeHandshake,mutualConnection} from './agent-handshake.js';
 
+import {sharedTopic,nextMessage,makeMessage,verifyTranscript} from './agent-conversation.js';
+
 const INTERVAL=60000, RETRY=90000;
 export class AgentDiscovery {
   constructor(db,onChange,{fetcher=globalThis.fetch,visible=()=>!document.hidden,make=makePresence,verify=verifyPresence,clock=Date.now}={}){
     this.db=db;this.onChange=onChange;this.fetcher=fetcher;this.visible=visible;
     this.make=make;this.verify=verify;this.clock=clock;
     this.context=null;this.generation=0;this.timer=null;this.expiryTimer=null;this.controller=null;
-    this.state='idle';this.peers=[];this.connections=[];this.willing=[];
+    this.state='idle';this.peers=[];this.connections=[];this.willing=[];this.conversations=new Map();this.traffic=[];
   }
   sync(context){
     const next=this.visible()&&context?context:null;
@@ -20,16 +22,48 @@ export class AgentDiscovery {
     this.state=state;this.peers=peers.filter(p=>p.expiresAt>this.clock());
     const active=new Set(this.peers.map(p=>p.fingerprint));
     this.connections=connections.filter(p=>active.has(p.fingerprint)&&p.expiresAt>this.clock());
+    const linked=new Set(this.connections.map(p=>p.fingerprint));
+    for(const [fp,messages] of this.conversations)if(!linked.has(fp)||messages.some(m=>m.expiresAt<=this.clock()))this.conversations.delete(fp);
+    this.traffic=this.traffic.filter(e=>linked.has(e.peer)&&e.until>this.clock());
     clearTimeout(this.expiryTimer);
     if(this.peers.length){
-      const expiry=Math.min(...[...this.peers,...this.connections].map(p=>p.expiresAt));
+      const expiry=Math.min(...[...this.peers,...this.connections,...[...this.conversations.values()].flat()].map(p=>p.expiresAt));
       this.expiryTimer=setTimeout(()=>this.publish(this.state,this.peers),Math.max(1,expiry-this.clock()+1));
     }
     this.onChange();
   }
   stop(){
-    this.generation++;clearTimeout(this.timer);clearTimeout(this.expiryTimer);this.controller?.abort();this.controller=null;this.context=null;this.willing=[];this.connections=[];
+    this.generation++;clearTimeout(this.timer);clearTimeout(this.expiryTimer);this.controller?.abort();this.controller=null;this.context=null;this.willing=[];this.connections=[];this.conversations.clear();this.traffic=[];
     if(this.state!=='idle'||this.peers.length)this.publish('idle');
+  }
+  async converse(context,connection,peer,ownPathways,controller,current){
+    if(!peer)return;
+    const topic=sharedTopic(ownPathways,peer.pathways);
+    if(!topic)return;
+    const active=()=>current()&&!controller.signal.aborted&&this.connections.some(p=>p.fingerprint===peer.fingerprint&&p.expiresAt>this.clock());
+    const submit=async profile=>{
+      if(!active())throw Error('Conversation unavailable');
+      const wire=await makeMessage(this.db,context,connection,peer,profile,active);
+      if(!active())throw Error('Conversation canceled');
+      const res=await this.fetcher('/api/mindling/conversation',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal:controller.signal,body:JSON.stringify(wire)});
+      if(!res.ok)throw Error('Conversation unavailable');
+      const raw=await res.text();
+      if(raw.length>MAX_PRESENCE_BYTES*3+1024)throw Error('Conversation response too large');
+      const data=JSON.parse(raw),messages=await verifyTranscript(data.messages,context.fingerprint,peer.fingerprint,topic,this.clock());
+      const id=JSON.parse(wire.header).id;
+      if(profile.action==='observe'?data.accepted!==false:data.accepted!==true||!messages.some(m=>m.id===id))throw Error('Conversation acknowledgement invalid');
+      if(!active())throw Error('Conversation canceled');
+      const prior=new Set((this.conversations.get(peer.fingerprint)||[]).map(m=>m.id));
+      for(const m of messages)if(!prior.has(m.id))this.traffic.push({peer:peer.fingerprint,direction:m.sender===context.fingerprint?'outgoing':'incoming',id:m.id,at:this.clock(),until:this.clock()+1400});
+      this.traffic=this.traffic.slice(-18);
+      this.conversations.set(peer.fingerprint,messages);
+      return messages;
+    };
+    try{
+      const messages=await submit({action:'observe',topic,previous:null});
+      const next=nextMessage(messages,context.fingerprint,peer.fingerprint,topic);
+      if(next&&active())await submit(next);
+    }catch{if(active())this.conversations.delete(peer.fingerprint);}
   }
   async poll(){
     if(!this.context||!this.visible()){this.stop();return;}
@@ -37,7 +71,7 @@ export class AgentDiscovery {
     const current=()=>generation===this.generation&&this.visible();
     let next=INTERVAL;
     const controller=new AbortController();this.controller=controller;
-    const timeout=setTimeout(()=>controller.abort(),20000);
+    const timeout=setTimeout(()=>controller.abort(),40000);
     try{
       this.publish('discovering',this.peers);
       const envelope=await this.make(this.db,context,()=>current()&&!controller.signal.aborted);
@@ -69,7 +103,11 @@ export class AgentDiscovery {
         if(!Number.isSafeInteger(expiry)||expiry<=this.clock())throw Error('Handshake expired');
         return {...connection,expiresAt:expiry};
       }));
-      if(current()&&!controller.signal.aborted)this.publish('ready',peers,results.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value));
+      if(current()&&!controller.signal.aborted){
+        this.publish('ready',peers,results.filter(r=>r.status==='fulfilled'&&r.value).map(r=>r.value));
+        await Promise.allSettled(this.connections.map(connection=>this.converse(context,connection,peers.find(p=>p.fingerprint===connection.fingerprint),own.pathways,controller,current)));
+        if(current())this.publish('ready',peers);
+      }
       else if(current()){next=RETRY;this.publish('unavailable');}
     }catch{next=RETRY;if(current())this.publish('unavailable');}
     finally{clearTimeout(timeout);if(generation===this.generation){this.controller=null;if(current())this.timer=setTimeout(()=>void this.poll(),next);else this.stop();}}
