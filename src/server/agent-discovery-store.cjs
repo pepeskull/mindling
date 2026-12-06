@@ -24,7 +24,11 @@ for _,id in ipairs(ids) do
 end
 return out
 `;
-function discoveryStore({url,token,fetcher=fetch}={}){
+function discoveryStore({url,token,fetcher=fetch,diagnosticRun=null}={}){
+  if(diagnosticRun!==null&&(typeof diagnosticRun!=='string'||!/^[a-f0-9]{32}$/.test(diagnosticRun)))throw Error('Invalid diagnostic namespace');
+  const base=diagnosticRun===null?PREFIX:'mindling:{agent-discovery-diagnostics-v1}:';
+  const prefix=diagnosticRun===null?base:base+diagnosticRun+':';
+  const keys=['expiry','records','created'].map(key=>prefix+key);
   if(typeof url!=='string'||!url.startsWith('https://')||!token)throw Error('Discovery storage unconfigured');
   async function command(parts){
     const response=await fetcher(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(parts),signal:AbortSignal.timeout(5000)});
@@ -33,9 +37,10 @@ function discoveryStore({url,token,fetcher=fetch}={}){
     return data.result;
   }
   return {
-    async rate(key,now){return await command(['EVAL',RATE,1,PREFIX+'rate:'+key+':'+Math.floor(now/60000)])<=30;},
+    async rate(key,now,limit=30){return await command(['EVAL',RATE,1,base+'rate:'+key+':'+Math.floor(now/60000)])<=limit;},
+    async cleanup(){if(diagnosticRun===null)throw Error('Cannot clear production registry');await command(['DEL',...keys]);},
     async register(presence,wire,now){
-      const result=await command(['EVAL',REGISTER,3,PREFIX+'expiry',PREFIX+'records',PREFIX+'created',now,presence.expiresAt,presence.fingerprint,presence.createdAt,JSON.stringify(wire)]);
+      const result=await command(['EVAL',REGISTER,3,...keys,now,presence.expiresAt,presence.fingerprint,presence.createdAt,JSON.stringify(wire)]);
       if(!Array.isArray(result))throw Error('Invalid discovery store response');
       if(result[0]===-1)return {status:409};
       if(result[0]===-2)return {status:503};

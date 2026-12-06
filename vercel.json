@@ -1,18 +1,62 @@
 {
   "version": 2,
   "routes": [
-    { "src": "/docs/?$", "dest": "/public-docs/index.html" },
-    { "src": "/verify/?$", "dest": "/public-verify/index.html", "headers": { "Content-Security-Policy": "frame-ancestors 'none'" } },
-    { "src": "/api/(?:learning|preview-learning)/?", "status": 410 },
-    { "src": "/src/server(?:/.*)?", "status": 404 },
-    { "src": "/(?:ai-lab|benchmarks|tools|tests|docs)(?:/.*)?", "status": 404 },
-    { "src": "/api/mindling/pay/?", "status": 410 },
-    { "handle": "filesystem" },
-    { "src": "/.*", "dest": "/index.html" }
+    {
+      "src": "/docs/?$",
+      "dest": "/public-docs/index.html"
+    },
+    {
+      "src": "/network-diagnostics/?$",
+      "dest": "/public-network-diagnostics/index.html",
+      "headers": {
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store"
+      }
+    },
+    {
+      "src": "/verify/?$",
+      "dest": "/public-verify/index.html",
+      "headers": {
+        "Content-Security-Policy": "frame-ancestors 'none'"
+      }
+    },
+    {
+      "src": "/api/(?:learning|preview-learning)/?",
+      "status": 410
+    },
+    {
+      "src": "/src/server(?:/.*)?",
+      "status": 404
+    },
+    {
+      "src": "/(?:ai-lab|benchmarks|tools|tests|docs)(?:/.*)?",
+      "status": 404
+    },
+    {
+      "src": "/api/mindling/pay/?",
+      "status": 410
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/.*",
+      "dest": "/index.html"
+    }
   ],
   "functions": {
-    "api/mindling/reason.js": { "maxDuration": 60 },
-    "api/mindling/energy.js": { "maxDuration": 60 },
-    "api/mindling/discovery.js": { "maxDuration": 30 }
+    "api/mindling/reason.js": {
+      "maxDuration": 60
+    },
+    "api/mindling/energy.js": {
+      "maxDuration": 60
+    },
+    "api/mindling/discovery.js": {
+      "maxDuration": 30
+    },
+    "api/mindling/network-diagnostics.js": {
+      "maxDuration": 60
+    }
   }
 }
