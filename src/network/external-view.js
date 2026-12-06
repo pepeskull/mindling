@@ -1,4 +1,4 @@
-import { ExternalVisit, CameraTrip, eligible } from './public-network.js';
+import { ExternalVisit, CameraTrip, eligible, PublicNetwork } from './public-network.js';
 import { REMOTE_CENTERS, REMOTE_SCALE } from '../preview/evolution-scene.js';
 import { presentationFor } from '../preview/dashboard-presentation.js';
 
@@ -6,7 +6,7 @@ import { presentationFor } from '../preview/dashboard-presentation.js';
 export class ExternalView {
   visit = new ExternalVisit();
   constructor(app) {
-    this.app=app;this.root=document.querySelector('#app');this.root.dataset.viewState='NORMAL_VIEW';
+    this.app=app;if(app.liveAgentNetwork)this.visit=new ExternalVisit(new PublicNetwork([]));this.root=document.querySelector('#app');this.root.dataset.viewState='NORMAL_VIEW';
     this.panel=document.createElement('section');this.panel.className='external-view glass-panel';this.panel.hidden=true;
     this.panel.setAttribute('aria-label','External Mindling');
     this.panel.innerHTML='<strong>EXTERNAL VIEW · Read-only</strong><h2 aria-live="polite"></h2><p data-public></p><p data-source></p><dl></dl><p data-connections></p><button type="button">Return to My Mindling</button>';
@@ -14,7 +14,7 @@ export class ExternalView {
     this.root.append(this.panel);
     this.notice=document.createElement('nav');this.notice.className='network-visits';this.notice.setAttribute('aria-label','Demo Agent Mind connections');this.root.append(this.notice);
     this.buttons=Array.from({length:3},()=>{const button=document.createElement('button');button.type='button';button.addEventListener('click',()=>this.enter(button.dataset.id));this.notice.append(button);return button;});
-    this.caption=document.createElement('small');this.caption.textContent='Demo network · no live player discovery';this.notice.prepend(this.caption);
+    this.caption=document.createElement('small');this.caption.textContent=app.liveAgentNetwork?'Agent connections':'Demo network · no live player discovery';this.notice.prepend(this.caption);
     this.block=event=>{if(event.target.closest?.('.site-footer a'))return;if(this.locked&&!this.panel.contains(event.target)&&!this.notice.contains(event.target)&&!app.host.contains(event.target)){event.preventDefault();event.stopImmediatePropagation();}};
     for(const event of ['click','submit','keydown','change'])document.addEventListener(event,this.block,true);
     app.view.onVisit=id=>this.enter(id);
@@ -106,11 +106,11 @@ export class ExternalView {
   }
   refresh(){
     const a=this.app,peers=presentationFor(a.timeline,a.view.morph).peers;
-    a.view.updateLabels(peers);this.notice.hidden=!eligible(this.owner())||['development','memories'].includes(a.primaryView);
+    a.view.updateLabels(peers);this.notice.hidden=!eligible(this.owner())||['development','memories'].includes(a.primaryView)||(a.liveAgentNetwork&&!peers.some(peer=>peer.connected));
     this.buttons.forEach((button,index)=>{const peer=peers[index];button.hidden=!peer?.id;button.textContent=peer?.name||'';button.dataset.id=peer?.id||'';button.disabled=!peer?.connected||this.visit.transitioning;});
     a.host.dataset.network=a.timeline.network.state;
     // Peer eligibility belongs to the external-visit UI, never the Network activity legend.
-    this.notice.setAttribute('aria-label',eligible(this.owner())?'Demo Agent Mind connections':'Network participation requires Agent Mind.');
+    this.notice.setAttribute('aria-label',eligible(this.owner())?(a.liveAgentNetwork?'Agent Mind connections':'Demo Agent Mind connections'):'Network participation requires Agent Mind.');
   }
   destroy(){if(this.locked)this.restore();for(const event of ['click','submit','keydown','change'])document.removeEventListener(event,this.block,true);this.panel.remove();this.notice.remove();}
 }

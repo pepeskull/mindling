@@ -276,6 +276,16 @@ export class MindlingDatabase {
     if (marker?.fingerprint !== fingerprint) throw Error('The active Q-DNA identity changed.');
   }
 
+  // Read only: network eligibility is not a user-facing permission.
+  // Caller must hold the Q-DNA lifecycle lock for a future signing operation.
+  async assertAgentNetworkEligible(id, fingerprint) {
+    const [gameplay, marker] = await Promise.all([this.get('gameplay','primary'),this.get('meta',qdnaMarker(id))]);
+    const state=gameplay?.state;
+    assertLivingIdentity(state,id);
+    if(state.mind.stage!==7 || marker?.fingerprint!==fingerprint)
+      throw Error('Agent network requires a living Agent Mind with the active Q-DNA identity.');
+  }
+
   listQdnaTimelines() {
     return this.#request('qdnaEvents', 'readonly', store => store.index('kind').getAll('anchor'));
   }
