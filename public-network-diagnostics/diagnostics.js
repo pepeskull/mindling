@@ -9,6 +9,7 @@ form.addEventListener('submit',async event=>{
  try{
   const response=await fetch('/api/mindling/network-diagnostics',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(65000)});
   token='';
+  if(response.status===429)throw Error('Too many access attempts. Try again in about one minute.');
   if(response.status===401)throw Error('Access denied. Check the diagnostics token and deployment configuration.');
   if(!response.ok)throw Error('Diagnostics unavailable. Check the network Redis configuration.');
   const result=await response.json();
