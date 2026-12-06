@@ -260,7 +260,13 @@ export class QdnaView {
     this.find('[data-qdna-status]').dataset.state = active ? 'verified' : state;
     this.find('[data-qdna-classical]').textContent = signatureLabel(result?.classical);
     this.find('[data-qdna-pq]').textContent = signatureLabel(result?.postQuantum);
-    this.find('[data-qdna-check]').disabled = state === 'loading';
+    const retry = this.find('[data-qdna-check]');
+    const canRetry = Boolean(mindlingId) && (state === 'error' || state === 'unavailable' || state === 'verified' && !active);
+    // Keep an explicitly requested retry visible while it is running.
+    const retrying = state === 'loading' && this.explicitCheck && !retry.hidden;
+    retry.hidden = !(canRetry || retrying);
+    retry.disabled = !canRetry;
+    retry.textContent = retrying ? 'Verifying…' : 'Retry verification';
     this.find('[data-qdna-export]').disabled = !this.certificate;
     const fingerprint = result?.valid ? result.manifest.qdnaFingerprint : '';
     this.fingerprint.textContent = fingerprint;
