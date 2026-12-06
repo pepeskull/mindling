@@ -12,6 +12,7 @@
   ],
   "functions": {
     "api/mindling/reason.js": { "maxDuration": 60 },
-    "api/mindling/energy.js": { "maxDuration": 60 }
+    "api/mindling/energy.js": { "maxDuration": 60 },
+    "api/mindling/discovery.js": { "maxDuration": 30 }
   }
 }

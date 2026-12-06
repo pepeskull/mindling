@@ -28,6 +28,7 @@ import { inspectLegacySeal } from '../identity/qdna-legacy-seal.js';
 import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { localNetworkStatus } from '../network/agent-network-runtime.js';
+import { AgentDiscovery } from '../network/agent-discovery.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
 // Share rendering and pure gameplay rules, never preview fixtures, time or wallets.
@@ -37,6 +38,7 @@ export class MindlingApp extends EvolutionPreview {
     this.db = new MindlingDatabase(); this.listeners = new AbortController();
     this.liveAgentNetwork = true;
     this.agentNetworkStatus = localNetworkStatus(null,null);
+    this.agentDiscovery = new AgentDiscovery(this.db,()=>this.renderDiscovery());
     this.timeline.network.configure(1,[]);
     this.paymentClient = new PaymentClient(this);
     // Keep cognition available internally without mounting a training interface.
@@ -125,7 +127,8 @@ export class MindlingApp extends EvolutionPreview {
       else if(e.version===2&&e.remaining-e.bonus<energyCapacityForStage(this.state.mind.stage)&&Date.now()>=e.updatedAt+ENERGY_INTERVAL&&!this.pendingMutations)this.refreshState();
     }},1000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void this.refreshState();
+      if (document.hidden) this.agentDiscovery.stop();
+      else void this.refreshState();
     }, { signal: this.listeners.signal });
     window.addEventListener('online',()=>{this.syncAgentNetwork();void this.paymentClient.initializeWallet();},{signal:this.listeners.signal});
     window.addEventListener('offline',()=>this.syncAgentNetwork(),{signal:this.listeners.signal});
@@ -299,7 +302,32 @@ export class MindlingApp extends EvolutionPreview {
   syncAgentNetwork() {
     const view=this.qdnaView;
     this.agentNetworkStatus=localNetworkStatus(this.state?.mind,view?{...view.localVisual,id:view.mindlingId}:null,navigator.onLine!==false);
+    this.agentDiscovery.sync(this.agentNetworkStatus.context);
     this.refreshNetwork();
+    this.renderDiscovery();
+  }
+
+  renderDiscovery() {
+    const panel=document.querySelector('[data-agent-discovery]');
+    if(!panel)return;
+    const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
+    panel.hidden=!active;
+    const status=document.querySelector('.social-status em');
+    const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
+    const label=active?(discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
+    if(status&&status.textContent!==label)status.textContent=label;
+    if(!active)return;
+    const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
+    const message=discovery.state==='unavailable'?'Discovery unavailable · retrying automatically':peers.length?'Identity signatures verified · handshake pending':'Looking for other Agent Minds…';
+    if(count.textContent!==String(peers.length))count.textContent=String(peers.length);
+    if(notice.textContent!==message)notice.textContent=message;
+    const list=panel.querySelector('[data-discovery-peers]');
+    const key=JSON.stringify(peers.map(p=>[p.fingerprint,p.shared,p.pathways]));
+    if(this.discoveryRenderKey!==key){this.discoveryRenderKey=key;list.replaceChildren(...peers.map(p=>{
+      const row=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
+      icon.className='agent-discovery-imprint';icon.setAttribute('aria-hidden','true');name.textContent=p.id;meta.textContent=p.shared.length?'Shared pathways · '+p.shared.join(' · '):p.pathways.join(' · ')||'Agent Mind';
+      copy.append(name,meta);row.append(icon,copy);return row;
+    }));}
   }
 
   refreshNetwork() {
@@ -308,14 +336,13 @@ export class MindlingApp extends EvolutionPreview {
     const n=this.timeline.network;
     if(n.state!=='DISCONNECTED'||n.peers.some(peer=>peer.id))n.configure(this.timeline.stage,[]);
     this.external?.refresh();
-    const status=document.querySelector('.social-status em');
-    const label=this.agentNetworkStatus.label;
-    if(status&&status.textContent!==label)status.textContent=label;
+    // Discovery is observational; no graph link until V4.2 authenticates a session.
   }
 
   destroy() {
     if (this.disposed) return;
     stopLearning(this);
+    this.agentDiscovery.stop();
     clearInterval(this.lifeTimer);clearInterval(this.energyTimer); this.listeners.abort(); this.stabilityRow?.remove();
     this.cognition.destroy();this.onboarding?.hide(); this.db.close(); document.querySelector('#app')?.classList.remove('gameplay-mode');
     super.destroy();
