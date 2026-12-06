@@ -27,6 +27,7 @@
           <button type="button" data-verify-mode="certificate" aria-pressed="true" aria-controls="verify-certificate">Certificate</button>
           <button type="button" data-verify-mode="proof" aria-pressed="false" aria-controls="verify-proof">Proof of Life</button>
           <button type="button" data-verify-mode="signature" aria-pressed="false" aria-controls="verify-signature">Signature</button>
+          <button type="button" data-verify-mode="passport" aria-pressed="false" aria-controls="verify-passport">Passport</button>
         </nav>
         <div id="verify-certificate" data-certificate-verifier>
         <div class="qdna-drop" data-drop>
@@ -56,6 +57,7 @@
         </div>
         <section id="verify-proof" class="qdna-v2-panel" aria-label="Proof of Life" hidden></section>
         <section id="verify-signature" class="qdna-v2-panel" aria-label="Quantum Signature" hidden></section>
+        <section id="verify-passport" class="qdna-v2-panel" aria-label="Agent Passport" hidden><div class="qdna-drop"><input class="sr-only" id="verify-passport-file" type="file" accept=".json,application/json"><label class="qdna-choose" for="verify-passport-file">Choose Passport</label><span>Verification stays in this browser.</span></div><p data-portable-status class="qdna-status" role="status">Awaiting passport</p><dl class="qdna-verify-details" data-portable-facts hidden></dl><div data-portable-memories hidden></div><p class="qdna-note">A valid self-signed passport is not proof of a trusted identity, current life, factual accuracy or complete memory history.</p></section>
       </div>
     </section>
   </main>
