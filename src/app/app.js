@@ -76,6 +76,7 @@ export class MindlingApp extends EvolutionPreview {
     this.qdnaView = new QdnaView(document.querySelector('#qdna-view'), () => this.syncQdna(true), this.listeners.signal, {
       db: this.db,
       activeName: () => this.state?.mind?.name || '',
+      activeStage: () => this.state?.mind?.stage ?? null,
       activeMindling: () => !this.disposed && !this.external?.locked &&
         this.state.mind?.life.lifeState === 'ALIVE' ? this.state.mind.id : null
     });
