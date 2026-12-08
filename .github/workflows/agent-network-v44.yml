@@ -3,14 +3,23 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/qdna-v4-4-sandbox-integration]
+    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization]
 jobs:
   exchange:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd 'redis-cli ping' --health-interval 5s --health-timeout 3s --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci
-      - run: node --test tests/agent-knowledge-v44.test.mjs
+      - run: sudo apt-get update && sudo apt-get install -y redis-tools
+      - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs
+        env:
+          MINDLING_TEST_REDIS_PORT: '6379'

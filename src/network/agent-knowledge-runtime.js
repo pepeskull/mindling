@@ -82,8 +82,8 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
   if(record?.fingerprint!==context.fingerprint||marker?.fingerprint!==context.fingerprint)throw Error('Exchange identity changed');
   return signExchange({identity,record,recipient:peer.fingerprint,kind,profile,guard});
  },true);
- const seen=new Set();
- const emit=event=>{if(active()&&!signal.aborted)onEvent(event);};
+ const seen=new Set();let activity=false,skippedOffers=0;
+ const emit=event=>{activity=true;if(active()&&!signal.aborted)onEvent(event);};
  const receive=async wires=>{
   const messages=[];
   for(const wire of wires||[]){
@@ -143,17 +143,17 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  };
  const query=await sign('memory-query',{scope,topic});
  const first=await submit(query);
- if(first===null)return;
+ if(first===null)return {work:true,failed:true,skippedOffers};
  await receive(first);
  const state=await read(),{record}=await db.readQdna(context.id);
  const ledger=await verifyMemoryLedger(await db.readMemorySealLedger(context.fingerprint),record.certificate);
  const candidates=approvedKnowledgeProofs(state.mind,ledger,topic,scope);
  const now=Date.now(),sent=list(state.mind.networkSent);
  let pending=list(state.mind.networkPending).find(x=>x.peer===peer.fingerprint&&x.expiresAt>now);
- if(pending&&!candidates.some(p=>p.hash===pending.hash))return; // permission revoked or version changed
+ if(pending&&!candidates.some(p=>p.hash===pending.hash))return {work:activity,failed:false,skippedOffers}; // permission revoked or version changed
  if(!pending){
   const candidate=candidates.find(p=>!sent.some(x=>same(x,peer.fingerprint,p.hash)&&(x.decision!=='deferred'||x.retryAt>now)));
-  if(!candidate)return;
+  if(!candidate)return {work:activity,failed:false,skippedOffers};
   const proof=canonicalMemoryProof(candidate.seal,{fingerprint:context.fingerprint,mindlingId:context.id,issuedAt:now});
   const wire=await sign('memory-offer',{scope,topic,proof}),h=JSON.parse(wire.header);
   pending={peer:peer.fingerprint,hash:candidate.hash,offerId:h.id,expiresAt:h.expiresAt,wire,content:JSON.parse(proof.snapshot)[2].content};
@@ -165,16 +165,18 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  }
  // Verify permission and exact signed snapshot again before every retry.
  const latest=await read();
- if(!approvedKnowledgeProofs(latest.mind,ledger,topic,scope).some(x=>x.hash===pending.hash))return;
+ if(!approvedKnowledgeProofs(latest.mind,ledger,topic,scope).some(x=>x.hash===pending.hash))return {work:activity,failed:false,skippedOffers};
+ // The query already retrieved any available receipt. Retry a pending offer
+ // at most once per 90 seconds instead of sending it on every cycle.
+ if((pending.lastAttemptAt||pending.sentAt)&&now-(pending.lastAttemptAt||pending.sentAt)<90000){skippedOffers++;return {work:true,failed:false,skippedOffers};}
  const result=await submit(pending.wire);
- if(result===null)return;
- if(!pending.sentAt){
-  const event={id:pending.offerId,at:Date.now(),direction:'outgoing',peer:peer.id,decision:'offered',content:pending.content};
-  await write(s=>{
-   const item=list(s.mind.networkPending).find(x=>x.offerId===pending.offerId);
-   if(item&&!item.sentAt){item.sentAt=event.at;history(s.mind,event);}return s;
-  });
-  emit(event);
- }
+ if(result===null)return {work:true,failed:true,skippedOffers};
+ const event={id:pending.offerId,at:Date.now(),direction:'outgoing',peer:peer.id,decision:'offered',content:pending.content};
+ await write(s=>{
+  const item=list(s.mind.networkPending).find(x=>x.offerId===pending.offerId);
+  if(item){item.lastAttemptAt=event.at;if(!item.sentAt){item.sentAt=event.at;history(s.mind,event);}}return s;
+ });
+ if(!pending.sentAt)emit(event);
  await receive(result);
+ return {work:true,failed:false,skippedOffers};
 }
