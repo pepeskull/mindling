@@ -1,5 +1,6 @@
 import {sandboxDatabase} from '../src/network/agent-sandbox-db.js';
 import {AgentDiscovery} from '../src/network/agent-discovery.js';
+import {AgentP2P} from '../src/network/agent-p2p.js';
 import {messageText} from '../src/network/agent-conversation.js';
 import {verifyMemoryLedger,memorySnapshot} from '../src/identity/qdna-memory-seal.js';
 import {verifyQdnaCertificate} from '../src/identity/qdna-certificate.js';
@@ -18,6 +19,9 @@ let db,discovery,token='',busy=true,authError=false,brain,memoryView,latest,revi
 const network=new NetworkSimulation();network.configure(7,[]);
 const initialSeed=new URL(location.href).searchParams.get('seed');
 if(initialSeed!==null)el('seed').value=initialSeed;
+const params=new URL(location.href).searchParams;
+el('p2p-role').value=(params.get('role')|| (initialSeed==='2'?'answer':'offer'))==='answer'?'answer':'offer';
+if(params.has('room'))el('p2p-room').value=params.get('room');
 const append=(parent,title,body)=>{
  const div=document.createElement('div'),h=document.createElement('strong'),p=document.createElement('span');
  div.className='sandbox-record';h.textContent=title;p.textContent=body;div.append(h,p);parent.append(div);return div;
@@ -34,7 +38,7 @@ for(const button of document.querySelectorAll('[data-page]'))button.addEventList
 function drawNetwork(){
  const state=discovery?.state||'idle',connections=discovery?.connections||[],peers=discovery?.peers||[];
  if(authError)setStatus('unavailable','Diagnostics token rejected. Enter the correct token.');
- else if(!busy)setStatus(state,state==='unavailable'?'Test network unavailable · retrying automatically':state==='ready'?'Isolated test network active':state==='sleeping'?'Network sleeping · automatic rendezvous scheduled':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
+ else if(!busy)setStatus(state,state==='unavailable'?(discovery?.error||'Test network unavailable · retrying automatically'):state==='ready'?(discovery instanceof AgentP2P?'Authenticated P2P · Redis signaling closed':'Isolated test network active'):state==='sleeping'?'Network sleeping · automatic rendezvous scheduled':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
  el('social').textContent=connections.length?'Connected · '+connections.length+' Mindling'+(connections.length===1?'':'s'):'Not connected';
  el('network-status').textContent=peers.length+' discovered · '+connections.length+' connected';
  for(const id of ['peers','network-peers']){
@@ -97,12 +101,13 @@ async function start(){
   discovery?.stop();
   const fetcher=async(url,options)=>{
    const endpoint=url.split('/').pop();
-   const response=await meter.measure(endpoint,options.body,()=>fetch('/api/mindling/agent-sandbox?action='+encodeURIComponent(endpoint),{...options,headers:{...options.headers,Authorization:'Bearer '+token}}));
+   const target=endpoint==='p2p-signal'?'/api/mindling/p2p-signal':'/api/mindling/agent-sandbox?action='+encodeURIComponent(endpoint);
+   const response=await meter.measure(endpoint,options.body,()=>fetch(target,{...options,headers:{...options.headers,Authorization:'Bearer '+token}}));
    renderPerformance();
    if(response.status===401){authError=true;token='';discovery?.stop();el('disconnect').disabled=true;render();}
    return response;
   };
-  discovery=new AgentDiscovery(db,render,{scope:'sandbox',fetcher,onKnowledge:render});
+  discovery=el('transport').value==='p2p'?new AgentP2P(db,render,{fetcher,role:el('p2p-role').value,room:el('p2p-room').value.trim(),onKnowledge:render}):new AgentDiscovery(db,render,{scope:'sandbox',fetcher,onKnowledge:render});
   await sync();el('disconnect').disabled=false;
  }catch(e){setStatus('unavailable',e.message);}finally{busy=false;el('start').disabled=false;render();}
 }
@@ -114,9 +119,9 @@ el('reset').addEventListener('click',async()=>{
  catch(e){setStatus('unavailable',e.message);}
  finally{busy=false;el('reset').disabled=false;el('start').disabled=false;render();}
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)discovery?.stop();else void sync().then(render);});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){discovery?.stop();if(discovery instanceof AgentP2P){token='';el('disconnect').disabled=true;}}else void sync().then(render);});
 window.addEventListener('online',()=>void sync().then(render));
-window.addEventListener('offline',()=>{discovery?.stop();render();});
+window.addEventListener('offline',()=>{discovery?.stop();if(discovery instanceof AgentP2P){token='';el('disconnect').disabled=true;}render();});
 let last=0;
 function animate(time){
  requestAnimationFrame(animate);
@@ -146,8 +151,8 @@ async function init(){
 function renderPerformance(){
  const {total:t,recent:r,endpoints,elapsedMs}=meter.snapshot(),fmt=formatNetworkBytes,n=v=>v.toLocaleString('en-US');
  const mode=discovery?.mode||'disconnected',wake=discovery?.nextWake||0;
- el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected'})[mode]||mode;
- el('performance-wake').textContent=wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
+ el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected',signaling:'P2P signaling',authenticating:'Authenticating direct channel',p2p:'Authenticated P2P · Redis closed',failed:'P2P unavailable'})[mode]||mode;
+ el('performance-wake').textContent=mode==='p2p'?'Direct connection · '+Math.floor((Date.now()-discovery.establishedAt)/1000)+' s established':wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
  const set=(id,value)=>{el(id).textContent=value;};
  for(const [id,key] of [['redis','redisRequests'],['lua','luaCalls'],['api','apiCalls']]){
   set('perf-'+id,n(t[key]));set('perf-'+id+'-recent',n(r[key])+' / last 5 min');
@@ -158,12 +163,18 @@ function renderPerformance(){
  set('perf-skips',n((discovery?.reusedHandshakes||0)+(discovery?.skippedConversations||0)+(discovery?.skippedOffers||0))+' avoided operations');
  set('perf-elapsed','Session: '+Math.floor(elapsedMs/1000)+' s · '+n(t.errors)+' failed API requests');
  set('perf-incomplete',t.unknown?n(t.unknown)+' incomplete measurements':'All returned measurements accounted for');
+ const p=discovery instanceof AgentP2P?discovery.stats:null;
+ el('p2p-performance').hidden=!p;
+ set('perf-p2p-frames',p?n(p.sent)+' / '+n(p.received):'0 / 0');set('perf-p2p-verified',n(p?.verified||0)+' verified inbound frames');
+ set('perf-p2p-bytes',fmt((p?.sentBytes||0)+(p?.receivedBytes||0)));set('perf-p2p-path',p?discovery.candidateType:'Connection path unknown');
+ set('perf-p2p-activity',n((p?.offers||0)+(p?.receipts||0))+' / '+n(p?.conversations||0));set('perf-p2p-auth',n(p?.auth||0)+' authentication renewals received');
  const host=el('performance-endpoints');host.replaceChildren();
  for(const [name,v] of endpoints){
   const row=document.createElement('tr');for(const value of [name,n(v.apiCalls),n(v.redisRequests),n(v.luaCalls),fmt(v.redisSent+v.redisReceived)]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}host.append(row);
  }
 }
-el('performance-reset').addEventListener('click',()=>{meter.reset();if(discovery){discovery.reusedHandshakes=0;discovery.skippedConversations=0;discovery.skippedOffers=0;}renderPerformance();});
+el('performance-reset').addEventListener('click',()=>{meter.reset();discovery?.resetCounters?.();if(discovery){discovery.reusedHandshakes=0;discovery.skippedConversations=0;discovery.skippedOffers=0;}renderPerformance();});
 setInterval(()=>{if(!document.hidden)renderPerformance();},1000);
+setInterval(()=>{if(!document.hidden&&discovery instanceof AgentP2P)void discovery.inspectPath();},5000);
 renderPerformance();
 void init();
