@@ -56,7 +56,8 @@ export function changeKnowledgeSharing(state,context,option,allow){
  if(!allow)mind.networkPending=list(mind.networkPending).filter(x=>x.hash!==option.hash);
  return state;
 }
-export async function runKnowledgeExchange({db,context,connection,peer,topic,scope,fetcher,signal,active,onEvent=()=>{}}){
+export async function runKnowledgeExchange({db,context,connection,peer,topic,scope,fetcher,signal,active,onEvent=()=>{},transport=null}){
+ if(transport&&scope!=='sandbox')throw Error('Direct transport is sandbox-only');
  const guard=async()=>{if(!active()||signal.aborted||connection.expiresAt<=Date.now()||peer.expiresAt<=Date.now()||peer.fingerprint!==connection.fingerprint)throw Error('Exchange disconnected');await assertNetworkContext(db,context);if(!active()||signal.aborted)throw Error('Exchange canceled');};
  const read=async()=>{await guard();const {state}=await db.get('gameplay','primary');if(state.mind.id!==context.id)throw Error('Identity changed');return state;};
  const write=async(fn,requireExchangeSeal=null)=>{
@@ -68,6 +69,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  };
  const submit=async wire=>{
   await guard();
+  if(transport){await transport.send(wire);return [];}
   const response=await fetcher('/api/mindling/exchange',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal,body:JSON.stringify(wire)});
   if(response.status===409||response.status===410)return null;
   if(!response.ok)throw Error('Exchange unavailable');
@@ -141,8 +143,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
    await submit(receipt);
   }
  };
- const query=await sign('memory-query',{scope,topic});
- const first=await submit(query);
+ const first=transport?await transport.read():await submit(await sign('memory-query',{scope,topic}));
  if(first===null)return {work:true,failed:true,skippedOffers};
  await receive(first);
  const state=await read(),{record}=await db.readQdna(context.id);

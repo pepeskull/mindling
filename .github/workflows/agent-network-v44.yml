@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization]
+    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization, feat/qdna-v4-4-3-p2p-sandbox]
 jobs:
   exchange:
     runs-on: ubuntu-latest
@@ -26,6 +26,6 @@ jobs:
             sleep 1
           done
           exit 1
-      - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs
+      - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs tests/agent-p2p-v443.test.mjs
         env:
           MINDLING_TEST_REDIS_PORT: '6379'

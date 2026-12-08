@@ -78,6 +78,9 @@
     },
     "api/mindling/agent-sandbox.js": {
       "maxDuration": 30
+    },
+    "api/mindling/p2p-signal.js": {
+      "maxDuration": 30
     }
   }
 }

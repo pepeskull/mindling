@@ -1,0 +1,90 @@
+'use strict';
+// A separate, short-lived rendezvous keyspace; no Redis access after channel
+// establishment. All SDP is hybrid-signed and authenticated before storage.
+const {createHash,timingSafeEqual}=require('node:crypto');
+const hash=x=>createHash('sha256').update(x).digest('hex');
+const SCRIPT=`
+local n=0
+local function call(...) n=n+1;return redis.call(...) end
+local function run()
+ local rate=call('INCR',KEYS[2])
+ if rate==1 then call('EXPIRE',KEYS[2],120) end
+ if rate>60 then return {429} end
+ local op=ARGV[1]
+ local session=ARGV[2]
+ local sender=ARGV[3]
+ local recipient=ARGV[4]
+ local wire=ARGV[5]
+ if op=='offer' then
+  local current=call('HGET',KEYS[1],'session')
+  if current then return {409} end
+  call('HSET',KEYS[1],'session',session,'sender',sender,'offer',wire)
+  call('EXPIRE',KEYS[1],120)
+  return {200}
+ elseif op=='answer' then
+  local fields=call('HMGET',KEYS[1],'session','sender','answer')
+  if fields[1]~=session or fields[2]~=recipient or sender==recipient or fields[3] then return {409} end
+  call('HSET',KEYS[1],'answer',wire)
+  return {200}
+ elseif op=='read-offer' then
+  local offer=call('HGET',KEYS[1],'offer')
+  if offer then return {200,offer} end
+  return {200}
+ elseif op=='read-answer' then
+  local fields=call('HMGET',KEYS[1],'session','answer')
+  if fields[1]==session and fields[2] then return {200,fields[2]} end
+  return {200}
+ end
+ return {400}
+end
+local result=run()
+return {result,n}
+`;
+function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
+ return async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const fail=(status,error)=>res.status(status).json({error});
+  const metrics={requests:0,sentBytes:0,receivedBytes:0,luaCalls:0,unknown:0,scriptHits:0,scriptMisses:0};
+  const report=()=>res.setHeader('X-Mindling-Redis-Metrics',JSON.stringify(metrics));
+  report();
+  if(req.method!=='POST')return fail(405,'METHOD_NOT_ALLOWED');
+  try{
+   if(req.headers.origin&&new URL(req.headers.origin).host!==String(req.headers['x-forwarded-host']||req.headers.host))return fail(403,'ORIGIN_INVALID');
+   const token=process.env.MINDLING_NETWORK_DIAGNOSTICS_TOKEN,auth=req.headers.authorization;
+   if(typeof token!=='string'||token.length<10||typeof auth!=='string'||auth.length>1024||!auth.startsWith('Bearer ')||!timingSafeEqual(Buffer.from(hash(auth.slice(7)),'hex'),Buffer.from(hash(token),'hex')))return fail(401,'SANDBOX_AUTH_REQUIRED');
+   const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body??null);
+   if(Buffer.byteLength(raw)>70000)return fail(413,'SIGNAL_TOO_LARGE');
+   let body;
+   try{body=JSON.parse(raw);}catch{return fail(400,'INVALID_SIGNAL');}
+   const {room,op,session,wire}=body||{};
+   if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
+   let p={sender:'',recipient:''};
+   if(op==='offer'||op==='answer'){
+    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room,session,kind:op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
+   }
+   const url=process.env.MINDLING_NETWORK_REDIS_REST_URL,redisToken=process.env.MINDLING_NETWORK_REDIS_REST_TOKEN;
+   if(typeof url!=='string'||!url.startsWith('https://')||!redisToken)return fail(503,'SIGNAL_UNAVAILABLE');
+   const prefix='mindling:{agent-sandbox-p2p-v1}:';
+   const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
+   const args=[2,prefix+hash(token+':'+room),prefix+'rate:'+hash(ip)+':'+Math.floor(clock()/60000),op,session||'',p.sender,p.recipient||'',wire?JSON.stringify(wire):''];
+   async function command(parts){
+    const text=JSON.stringify(parts);metrics.requests++;metrics.sentBytes+=Buffer.byteLength(text);
+    try{
+     const response=await fetcher(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+redisToken,'Content-Type':'application/json'},body:text,signal:AbortSignal.timeout(5000)});
+     const dataText=await response.text();metrics.receivedBytes+=Buffer.byteLength(dataText);
+     const data=JSON.parse(dataText);
+     if(typeof data.error==='string'&&/^(?:ERR\s+)?NOSCRIPT\b/i.test(data.error)){metrics.scriptMisses++;return null;}
+     if(!response.ok||data.error||!Array.isArray(data.result)||!Number.isSafeInteger(data.result[1]))throw Error('Redis unavailable');
+     if(parts[0]==='EVALSHA')metrics.scriptHits++;
+     metrics.luaCalls+=data.result[1];return data.result[0];
+    }catch(error){metrics.unknown++;throw error;}finally{report();}
+   }
+   let result=await command(['EVALSHA',createHash('sha1').update(SCRIPT).digest('hex'),...args]);
+   if(result===null)result=await command(['EVAL',SCRIPT,...args]);
+   if(!Array.isArray(result))return fail(503,'SIGNAL_UNAVAILABLE');
+   if(result[0]!==200)return fail(result[0]===429?429:result[0]===409?409:400,'SIGNAL_CONFLICT');
+   return res.status(200).json({wire:result[1]?JSON.parse(result[1]):null});
+  }catch{return fail(503,'SIGNAL_UNAVAILABLE');}
+ };
+}
+module.exports={signalHandler};
