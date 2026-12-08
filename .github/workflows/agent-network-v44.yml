@@ -12,7 +12,6 @@ jobs:
         image: redis:7-alpine
         ports:
           - 6379:6379
-        options: --health-cmd 'redis-cli ping' --health-interval 5s --health-timeout 3s --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,6 +19,13 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: sudo apt-get update && sudo apt-get install -y redis-tools
+      - name: Wait for isolated Redis service
+        run: |
+          for i in $(seq 1 30); do
+            if redis-cli -h 127.0.0.1 -p 6379 ping | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs
         env:
           MINDLING_TEST_REDIS_PORT: '6379'
