@@ -87,11 +87,11 @@ async function draw(){
  memoryView?.update(mind);memoryView?.setSealFindings(findings,mind.id);
  drawNetwork();
 }
-const render=()=>{void draw().catch(()=>{setStatus('unavailable','Sandbox storage or cryptographic verification failed.');});};
+const render=()=>{if(document.hidden&&discovery instanceof AgentP2P)return;void draw().catch(()=>{setStatus('unavailable','Sandbox storage or cryptographic verification failed.');});};
 el('seal-select').addEventListener('change',()=>renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===el('seal-select').value)));
 function openSeal(id){showPage('dna');el('seal-select').value=id;renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===id));}
 async function sync(){
- if(!discovery||!db||!token||document.hidden)return;
+ if(!discovery||!db||!token||document.hidden&&!(discovery instanceof AgentP2P))return;
  const s=await db.readSnapshot();discovery.sync({id:s.identity.mindlingId,fingerprint:s.record.fingerprint});
 }
 async function start(){
@@ -119,8 +119,20 @@ el('reset').addEventListener('click',async()=>{
  catch(e){setStatus('unavailable',e.message);}
  finally{busy=false;el('reset').disabled=false;el('start').disabled=false;render();}
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden){discovery?.stop();if(discovery instanceof AgentP2P){token='';el('disconnect').disabled=true;}}else void sync().then(render);});
-window.addEventListener('online',()=>void sync().then(render));
+document.addEventListener('visibilitychange',()=>{
+ if(discovery instanceof AgentP2P){
+  // Hiding a tab is not disconnecting. WebRTC and signed lease checks
+  // continue independently of the visible dashboard and renderer.
+  if(!document.hidden){discovery.resume();render();renderPerformance();}
+  return;
+ }
+ if(document.hidden)discovery?.stop();else void sync().then(render);
+});
+window.addEventListener('pagehide',()=>{
+ if(discovery instanceof AgentP2P){token='';discovery.stop();el('disconnect').disabled=true;}
+});
+window.addEventListener('pageshow',()=>{render();renderPerformance();});
+window.addEventListener('online',()=>{if(!(discovery instanceof AgentP2P))void sync().then(render);});
 window.addEventListener('offline',()=>{discovery?.stop();if(discovery instanceof AgentP2P){token='';el('disconnect').disabled=true;}render();});
 let last=0;
 function animate(time){
@@ -152,7 +164,7 @@ function renderPerformance(){
  const {total:t,recent:r,endpoints,elapsedMs}=meter.snapshot(),fmt=formatNetworkBytes,n=v=>v.toLocaleString('en-US');
  const mode=discovery?.mode||'disconnected',wake=discovery?.nextWake||0;
  el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected',signaling:'P2P signaling',authenticating:'Authenticating direct channel',p2p:'Authenticated P2P · Redis closed',failed:'P2P unavailable'})[mode]||mode;
- el('performance-wake').textContent=mode==='p2p'?'Direct connection · '+Math.floor((Date.now()-discovery.establishedAt)/1000)+' s established':wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
+ el('performance-wake').textContent=mode==='p2p'?'Direct connection · '+Math.floor((Date.now()-discovery.establishedAt)/1000)+' s established':mode==='failed'?(discovery.error||'Direct connection failed'):wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
  const set=(id,value)=>{el(id).textContent=value;};
  for(const [id,key] of [['redis','redisRequests'],['lua','luaCalls'],['api','apiCalls']]){
   set('perf-'+id,n(t[key]));set('perf-'+id+'-recent',n(r[key])+' / last 5 min');
@@ -175,6 +187,6 @@ function renderPerformance(){
 }
 el('performance-reset').addEventListener('click',()=>{meter.reset();discovery?.resetCounters?.();if(discovery){discovery.reusedHandshakes=0;discovery.skippedConversations=0;discovery.skippedOffers=0;}renderPerformance();});
 setInterval(()=>{if(!document.hidden)renderPerformance();},1000);
-setInterval(()=>{if(!document.hidden&&discovery instanceof AgentP2P)void discovery.inspectPath();},5000);
+setInterval(()=>{if(discovery instanceof AgentP2P)void discovery.inspectPath();},5000);
 renderPerformance();
 void init();

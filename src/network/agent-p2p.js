@@ -24,27 +24,27 @@ async function gather(pc,signal){
 }
 const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,errors:0});
 export class AgentP2P {
- constructor(db,onChange,{fetcher,role,room,visible=()=>!document.hidden,onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
+ constructor(db,onChange,{fetcher,role,room,onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
   if(!['offer','answer'].includes(role)||typeof room!=='string'||!ROOM.test(room))throw Error('Choose a P2P role and valid room');
-  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.visible=visible;this.rtcFactory=rtcFactory;
+  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.rtcFactory=rtcFactory;
   this.context=null;this.state='idle';this.mode='disconnected';this.connections=[];this.peers=[];this.conversations=new Map();this.traffic=[];this.stats=emptyStats();this.candidateType='Unknown';this.error='';this.generation=0;this.nextWake=0;this.establishedAt=0;this.chain=Promise.resolve();
  }
  resetCounters(){this.stats=emptyStats();}
  sync(context){
-  if(!context||!this.visible()){this.stop();return;}
+  if(!context){this.stop();return;}
   if(this.context?.id===context.id&&this.context?.fingerprint===context.fingerprint)return;
   this.stop();this.context=context;this.controller=new AbortController();const generation=this.generation;
-  this.state='discovering';this.mode='signaling';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;
+  this.state='discovering';this.mode='signaling';this.candidateType='Unknown';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;
   this.onChange();
   void this.negotiate(generation).catch(e=>{if(this.current(generation))this.fail(e);});
  }
- current(generation=this.generation){return generation===this.generation&&Boolean(this.context)&&this.visible()&&!this.controller?.signal.aborted;}
+ current(generation=this.generation){return generation===this.generation&&Boolean(this.context)&&!this.controller?.signal.aborted;}
  active(){return this.current()&&this.channel?.readyState==='open'&&this.link?.expiresAt>Date.now();}
  stop(){
   this.generation++;this.controller?.abort();clearTimeout(this.timer);clearTimeout(this.connectTimer);
   const channel=this.channel,pc=this.pc;this.channel=null;this.pc=null;
   try{channel?.close();}catch{}try{pc?.close();}catch{}
-  this.context=null;this.connections=[];this.peers=[];this.conversations.clear();this.traffic=[];this.mode='disconnected';this.state='idle';this.candidateType='Unknown';this.establishedAt=0;
+  this.context=null;this.connections=[];this.peers=[];this.conversations.clear();this.traffic=[];this.mode='disconnected';this.state='idle';this.establishedAt=0;
   this.onChange();
  }
  fail(e){this.stats.errors++;this.stop();this.error=e?.message||'P2P failed';this.mode='failed';this.state='unavailable';this.onChange();}
@@ -108,7 +108,7 @@ export class AgentP2P {
   channel.onopen=()=>{void this.enqueue(async()=>{if(!this.peer)throw Error('Missing signed remote identity');await this.sendAuth(generation);this.schedule(generation);},generation);};
   channel.onmessage=e=>{void this.enqueue(()=>this.receive(e.data,generation),generation);};
   channel.onclose=()=>{if(this.current(generation))this.fail(Error('Direct channel closed'));};
-  channel.onerror=()=>{if(this.current(generation))this.fail(Error('Direct channel error'));};
+  channel.onerror=e=>{if(this.current(generation))this.fail(Error('Direct channel error'+(e?.error?.message?': '+e.error.message:'')));};
  }
  send(type,wire){
   if(!this.current()||this.channel?.readyState!=='open')throw Error('Direct channel unavailable');
@@ -128,7 +128,7 @@ export class AgentP2P {
   if(!this.link)this.link={id:this.peer.id,fingerprint:this.peer.fingerprint,expiresAt};else this.link.expiresAt=expiresAt;
   if(!this.establishedAt){
    this.establishedAt=Date.now();clearTimeout(this.connectTimer);this.state='ready';this.mode='p2p';
-   this.connections=[this.link];this.peers=[this.peer];this.onChange();
+   this.connections=[this.link];this.peers=[this.peer];this.onChange();void this.inspectPath();
   }
  }
  pulse(direction,id){
@@ -142,6 +142,7 @@ export class AgentP2P {
   this.stats.received++;this.stats.receivedBytes+=enc.encode(raw).length;
   const frame=JSON.parse(raw);
   if(!frame||Object.keys(frame).sort().join(',')!=='type,wire')throw Error('Invalid direct frame');
+  if(this.establishedAt&&!this.active())throw Error('Authenticated P2P lease expired; reconnect with a new room');
   if(frame.type==='auth'){
    const p=await verifyP2P(frame.wire,{room:this.room,session:this.session,kind:'auth',sender:this.peer.fingerprint,recipient:this.context.fingerprint});
    if(!this.current(generation))return;
@@ -184,6 +185,7 @@ export class AgentP2P {
   if(!this.current(generation)||this.channel?.readyState!=='open')return;
   await assertNetworkContext(this.db,this.context);
   if(!this.current(generation))return;
+  if(this.establishedAt&&!this.active())throw Error('Authenticated P2P lease expired; reconnect with a new room');
   if(Date.now()-this.ownAuthAt>=45000)await this.sendAuth(generation);
   if(!this.current(generation))return;
   if(this.establishedAt&&!this.active())throw Error('Authenticated P2P lease expired');
@@ -203,6 +205,14 @@ export class AgentP2P {
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id);this.onKnowledge(event);}}});
   }
   if(this.current(generation))this.onChange();
+ }
+ // Returning to a visible dashboard does not restart signaling.
+ resume(){
+  if(!this.current()||this.channel?.readyState!=='open')return;
+  const generation=this.generation;
+  if(this.establishedAt&&!this.active()){this.fail(Error('Authenticated P2P lease expired while suspended; reconnect with a new room'));return;}
+  clearTimeout(this.timer);
+  return this.enqueue(async()=>{clearTimeout(this.timer);await this.tick(generation);if(this.current(generation))this.schedule(generation);},generation);
  }
  async inspectPath(){
   const pc=this.pc;

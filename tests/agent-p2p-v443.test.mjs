@@ -46,7 +46,7 @@ test('hybrid proof binds exact SDP, scope, room, nonce, recipient and expiration
 test('direct controllers exchange real signed conversations and sealed memories without signaling calls',async()=>{
  const queue=[];let apiCalls=0;
  const build=(fixture,other,role)=>{
-  const d=new AgentP2P(fixture.db,()=>{},{room,role,visible:()=>true,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');}});
+  const d=new AgentP2P(fixture.db,()=>{},{room,role,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');}});
   Object.assign(d,{context:fixture.context,controller:new AbortController(),session,inbox:[],transcript:[],messages:[],seen:new Set(),localAuth:0,remoteAuth:0,remoteCreated:0,ownAuthAt:0,peer:{id:other.context.id,fingerprint:other.context.fingerprint,pathways:['Gaming'],shared:['Gaming'],expiresAt:0},link:null});
   return d;
  };
@@ -73,6 +73,17 @@ test('direct controllers exchange real signed conversations and sealed memories 
   await new Promise(r=>setTimeout(r,5));
   await da.tick(da.generation);await flush();await db.tick(db.generation);await flush();
   assert.ok(da.stats.auth>=2&&db.stats.auth>=2);assert.equal(apiCalls,0);
+  // A backgrounded dashboard must not disable transport eligibility.
+  const original=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{hidden:true}});
+  try{
+   assert.ok(da.current()&&da.active()&&db.current()&&db.active());
+   da.ownAuthAt=0;await new Promise(r=>setTimeout(r,5));
+   await da.tick(da.generation);await flush();assert.ok(db.stats.auth>=3);
+   globalThis.document.hidden=false;
+   await da.resume();await flush();assert.ok(da.active()&&db.active());assert.equal(apiCalls,0);
+   da.link.expiresAt=Date.now()-1;await da.resume();assert.equal(da.mode,'failed');assert.match(da.error,/lease expired/);assert.equal(apiCalls,0);
+  }finally{if(original)Object.defineProperty(globalThis,'document',original);else delete globalThis.document;}
  }finally{da.stop();db.stop();}
 });
 const port=process.env.MINDLING_TEST_REDIS_PORT;
