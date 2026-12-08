@@ -305,7 +305,10 @@ export class MindlingApp extends EvolutionPreview {
   syncAgentNetwork() {
     const view=this.qdnaView;
     this.agentNetworkStatus=localNetworkStatus(this.state?.mind,view?{...view.localVisual,id:view.mindlingId}:null,navigator.onLine!==false);
-    this.agentDiscovery.sync(this.agentNetworkStatus.context);
+    // Wake only for changes to explicitly approved shareable versions, not XP or UI ticks.
+    const approved=this.state?.mind?.networkSharing;
+    const workKey=JSON.stringify((Array.isArray(approved)?approved:[]).map(x=>[x.memoryId,x.hash,x.topic]).sort());
+    this.agentDiscovery.sync(this.agentNetworkStatus.context,workKey);
     this.refreshNetwork();
     this.renderDiscovery();
   }
@@ -321,7 +324,7 @@ export class MindlingApp extends EvolutionPreview {
     const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
     const connected=discovery.connections.filter(peer=>peer.expiresAt>Date.now());
     const linked=new Set(connected.map(peer=>peer.fingerprint));
-    const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
+    const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='sleeping'?'Network resting':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');

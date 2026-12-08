@@ -10,8 +10,10 @@ import {renderSealDetail} from '../src/ui/memory-seal-detail.js';
 import {BrainRenderer} from '../src/renderer/brain-renderer.js';
 import {NetworkSimulation} from '../src/preview/evolution-model.js';
 import {NeuralMemoryView} from '../src/memory/neural-memory-view.js';
+import {NetworkMeter,formatNetworkBytes} from '../src/network/agent-network-meter.js';
 
 const el=id=>document.getElementById(id);
+const meter=new NetworkMeter();
 let db,discovery,token='',busy=true,authError=false,brain,memoryView,latest,revision=-1,renderGeneration=0,activePage='dashboard',findings=[];
 const network=new NetworkSimulation();network.configure(7,[]);
 const initialSeed=new URL(location.href).searchParams.get('seed');
@@ -32,7 +34,7 @@ for(const button of document.querySelectorAll('[data-page]'))button.addEventList
 function drawNetwork(){
  const state=discovery?.state||'idle',connections=discovery?.connections||[],peers=discovery?.peers||[];
  if(authError)setStatus('unavailable','Diagnostics token rejected. Enter the correct token.');
- else if(!busy)setStatus(state,state==='unavailable'?'Test network unavailable · retrying automatically':state==='ready'?'Isolated test network active':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
+ else if(!busy)setStatus(state,state==='unavailable'?'Test network unavailable · retrying automatically':state==='ready'?'Isolated test network active':state==='sleeping'?'Network sleeping · automatic rendezvous scheduled':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
  el('social').textContent=connections.length?'Connected · '+connections.length+' Mindling'+(connections.length===1?'':'s'):'Not connected';
  el('network-status').textContent=peers.length+' discovered · '+connections.length+' connected';
  for(const id of ['peers','network-peers']){
@@ -94,7 +96,9 @@ async function start(){
   token=el('token').value;el('token').value='';if(token.length<10)throw Error('Enter the existing diagnostics access token.');
   discovery?.stop();
   const fetcher=async(url,options)=>{
-   const response=await fetch('/api/mindling/agent-sandbox?action='+encodeURIComponent(url.split('/').pop()),{...options,headers:{...options.headers,Authorization:'Bearer '+token}});
+   const endpoint=url.split('/').pop();
+   const response=await meter.measure(endpoint,options.body,()=>fetch('/api/mindling/agent-sandbox?action='+encodeURIComponent(endpoint),{...options,headers:{...options.headers,Authorization:'Bearer '+token}}));
+   renderPerformance();
    if(response.status===401){authError=true;token='';discovery?.stop();el('disconnect').disabled=true;render();}
    return response;
   };
@@ -139,4 +143,27 @@ async function init(){
   }catch{el('brain').textContent='Neural renderer unavailable on this device. Network tests can still run.';}
  }catch(e){busy=false;setStatus('unavailable',e.message||'Sandbox unavailable');}
 }
+function renderPerformance(){
+ const {total:t,recent:r,endpoints,elapsedMs}=meter.snapshot(),fmt=formatNetworkBytes,n=v=>v.toLocaleString('en-US');
+ const mode=discovery?.mode||'disconnected',wake=discovery?.nextWake||0;
+ el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected'})[mode]||mode;
+ el('performance-wake').textContent=wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
+ const set=(id,value)=>{el(id).textContent=value;};
+ for(const [id,key] of [['redis','redisRequests'],['lua','luaCalls'],['api','apiCalls']]){
+  set('perf-'+id,n(t[key]));set('perf-'+id+'-recent',n(r[key])+' / last 5 min');
+ }
+ set('perf-redis-bytes',fmt(t.redisSent+t.redisReceived));set('perf-redis-bytes-recent',fmt(r.redisSent+r.redisReceived)+' / last 5 min');
+ set('perf-api-bytes',fmt(t.apiSent+t.apiReceived));set('perf-api-bytes-recent',fmt(r.apiSent+r.apiReceived)+' / last 5 min');
+ set('perf-cache',n(t.scriptHits)+' / '+n(t.scriptMisses));
+ set('perf-skips',n((discovery?.reusedHandshakes||0)+(discovery?.skippedConversations||0)+(discovery?.skippedOffers||0))+' avoided operations');
+ set('perf-elapsed','Session: '+Math.floor(elapsedMs/1000)+' s · '+n(t.errors)+' failed API requests');
+ set('perf-incomplete',t.unknown?n(t.unknown)+' incomplete measurements':'All returned measurements accounted for');
+ const host=el('performance-endpoints');host.replaceChildren();
+ for(const [name,v] of endpoints){
+  const row=document.createElement('tr');for(const value of [name,n(v.apiCalls),n(v.redisRequests),n(v.luaCalls),fmt(v.redisSent+v.redisReceived)]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}host.append(row);
+ }
+}
+el('performance-reset').addEventListener('click',()=>{meter.reset();if(discovery){discovery.reusedHandshakes=0;discovery.skippedConversations=0;discovery.skippedOffers=0;}renderPerformance();});
+setInterval(()=>{if(!document.hidden)renderPerformance();},1000);
+renderPerformance();
 void init();
