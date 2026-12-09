@@ -1,6 +1,7 @@
 import {sandboxDatabase} from '../src/network/agent-sandbox-db.js';
 import {AgentDiscovery} from '../src/network/agent-discovery.js';
 import {AgentP2P} from '../src/network/agent-p2p.js';
+import {AgentMultiPeer} from '../src/network/agent-multi-peer.js';
 import {messageText} from '../src/network/agent-conversation.js';
 import {verifyMemoryLedger,memorySnapshot} from '../src/identity/qdna-memory-seal.js';
 import {verifyQdnaCertificate} from '../src/identity/qdna-certificate.js';
@@ -20,6 +21,14 @@ const network=new NetworkSimulation();network.configure(7,[]);
 const initialSeed=new URL(location.href).searchParams.get('seed');
 if(initialSeed!==null)el('seed').value=initialSeed;
 const params=new URL(location.href).searchParams;
+const instance=params.get('instance');
+if(params.get('mode')==='p2p'||params.get('mode')==='legacy')el('transport').value=params.get('mode');
+const budget=Number(params.get('budget'));if([2,4,9,16].includes(budget))el('peer-budget').value=String(budget);
+const direct=()=>discovery instanceof AgentP2P||discovery instanceof AgentMultiPeer;
+const multi=()=>discovery instanceof AgentMultiPeer;
+function transportControls(){el('role-control').hidden=el('transport').value!=='p2p';el('peer-budget').parentElement.hidden=el('transport').value!=='multi';}
+el('transport').addEventListener('change',transportControls);transportControls();
+el('instance-label').textContent=instance?'Independent sandbox instance: '+instance:'Default sandbox instance (existing memories preserved)';
 el('p2p-role').value=(params.get('role')|| (initialSeed==='2'?'answer':'offer'))==='answer'?'answer':'offer';
 if(params.has('room'))el('p2p-room').value=params.get('room');
 const append=(parent,title,body)=>{
@@ -38,9 +47,9 @@ for(const button of document.querySelectorAll('[data-page]'))button.addEventList
 function drawNetwork(){
  const state=discovery?.state||'idle',connections=discovery?.connections||[],peers=discovery?.peers||[];
  if(authError)setStatus('unavailable','Diagnostics token rejected. Enter the correct token.');
- else if(!busy)setStatus(state,state==='unavailable'?(discovery?.error||'Test network unavailable · retrying automatically'):state==='ready'?(discovery instanceof AgentP2P?'Authenticated P2P · Redis signaling closed':'Isolated test network active'):state==='sleeping'?'Network sleeping · automatic rendezvous scheduled':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
+ else if(!busy)setStatus(state,state==='unavailable'?(discovery?.error||'Test network unavailable · retrying automatically'):state==='ready'?(multi()?'Authenticated P2P · '+connections.length+' peers · discovery '+(discovery.discoveryEnabled?'enabled':'paused'):direct()?'Authenticated P2P · Redis signaling closed':'Isolated test network active'):state==='sleeping'?'Network sleeping · automatic rendezvous scheduled':state==='discovering'?'Discovering other test Mindlings…':'Not connected · enter your diagnostics token');
  el('social').textContent=connections.length?'Connected · '+connections.length+' Mindling'+(connections.length===1?'':'s'):'Not connected';
- el('network-status').textContent=peers.length+' discovered · '+connections.length+' connected';
+ el('network-status').textContent=peers.length+' discovered · '+connections.length+' connected'+(multi()&&discovery.error?' · '+discovery.error:'');
  for(const id of ['peers','network-peers']){
   const host=el(id);host.replaceChildren();
   if(!peers.length)append(host,'No peers yet','Open the sandbox in another browser with the same diagnostics token.');
@@ -54,7 +63,7 @@ async function draw(){
  drawNetwork();if(!db)return;
  const generation=++renderGeneration,s=await db.readSnapshot();
  if(!s||generation!==renderGeneration)return;
- if(s.revision===revision)return;
+ if(s.revision===revision){if(latest)drawCollaboration(latest.state.mind);return;}
  const mind=s.state.mind;
  const [ledger,cert]=await Promise.all([verifyMemoryLedger({head:s.head,seals:s.seals},s.record.certificate),verifyQdnaCertificate(s.record.certificate)]);
  const origins=await Promise.all(mind.memories.map(m=>verifyReceivedOrigin(m,s.record.fingerprint)));
@@ -68,13 +77,14 @@ async function draw(){
  const traits='Creative '+mind.traits.creative+' · Exploratory '+mind.traits.exploratory+' · Collaborative '+mind.traits.collaborative;
  el('personality').textContent=traits;el('development-traits').textContent=traits;el('development-seed').textContent='Scenario seed: '+s.seed;
  const summary=mind.memories.length+' memories · '+sealed+' quantum sealed · '+received+' received';
+ drawCollaboration(mind);
  el('counts').textContent=summary;el('counts').dataset.received=String(received);el('counts').dataset.memories=String(mind.memories.length);el('counts').dataset.sealed=String(sealed);
  el('memory-summary').textContent=summary;el('dna-memory-summary').textContent=summary+' · '+(mind.memories.length-sealed)+' integrity issues';
  el('dna-id').textContent=mind.id;el('dna-state').textContent=cert.valid?'Both hybrid certificate signatures verified':'Identity verification failed';
  el('memories').replaceChildren();
  for(const [i,m] of mind.memories.entries()){
   const row=append(el('memories'),m.concept,m.content),detail=document.createElement('small');
-  detail.textContent=m.exchangeOrigin?'Received from '+m.exchangeOrigin.mindlingId+' · '+(origins[i]?.valid&&origins[i]?.contentMatches?'Origin verified':'Origin check failed')+' · Unverified claim':'Original synthetic fixture';
+  detail.textContent=m.exchangeOrigin?'Received from '+m.exchangeOrigin.mindlingId+' · '+(origins[i]?.valid&&origins[i]?.contentMatches?'Origin verified':'Origin check failed')+(m.exchangeRelay?' · Forwarded with original proof':'')+' · Unverified claim':'Original synthetic fixture';
   row.append(detail);
  }
  const old=el('seal-select').value;
@@ -87,11 +97,33 @@ async function draw(){
  memoryView?.update(mind);memoryView?.setSealFindings(findings,mind.id);
  drawNetwork();
 }
-const render=()=>{if(document.hidden&&discovery instanceof AgentP2P)return;void draw().catch(()=>{setStatus('unavailable','Sandbox storage or cryptographic verification failed.');});};
+let rendering=false,renderPending=false;
+const render=()=>{
+ if(document.hidden&&direct())return;renderPending=true;if(rendering)return;rendering=true;
+ void (async()=>{try{while(renderPending&&!(document.hidden&&direct())){renderPending=false;await draw();}}catch{setStatus('unavailable','Sandbox storage or cryptographic verification failed.');}finally{rendering=false;}})();
+};
+function drawCollaboration(mind){
+ const relationships=Object.values(mind.networkRelationships||{}),active=new Set((discovery?.connections||[]).map(c=>c.fingerprint));
+ el('relationship-summary').textContent=relationships.length+' known relationships · '+relationships.filter(r=>active.has(r.fingerprint)).length+' connected';
+ const host=el('relationships');host.replaceChildren();
+ for(const r of relationships.sort((a,b)=>b.lastSeen-a.lastSeen))append(host,r.id,(active.has(r.fingerprint)?'Connected':'Offline / remembered')+' · '+r.sessions+' sessions · '+Object.keys(r.questions||{}).length+' discussed pairs');
+ const events=relationships.flatMap(r=>(r.events||[]).map(e=>({...e,peer:r.id}))).sort((a,b)=>b.at-a.at).slice(0,40);
+ const dialogue=el('collab-dialogue');dialogue.replaceChildren();for(const e of events)append(dialogue,e.peer+' · '+e.direction+' · '+e.kind,e.text);
+ if(!events.length)append(dialogue,'Awaiting shared evidence','Questions are generated only for known related concepts.');
+ const hypotheses=el('collab-hypotheses');hypotheses.replaceChildren();for(const r of relationships)for(const h of (r.hypotheses||[]).slice(-20))append(hypotheses,r.id+' · Unverified hypothesis',h.text);
+ if(!hypotheses.childElementCount)append(hypotheses,'No hypotheses yet','Reflections are stored separately from canonical memories.');
+}
+let adding=false;
+async function introduce(){if(adding||busy||!db)return;adding=true;el('add-evidence').disabled=true;
+ try{const fact=await db.addFixture();el('evidence-status').textContent=fact?'New sealed test fact: '+fact:'All curated test facts already known.';render();}
+ catch(e){el('evidence-status').textContent=e.message;}finally{adding=false;el('add-evidence').disabled=false;}
+}
+el('add-evidence').addEventListener('click',()=>void introduce());
+setInterval(()=>{if(el('auto-evidence').checked&&multi()&&discovery.context)void introduce();},60000);
 el('seal-select').addEventListener('change',()=>renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===el('seal-select').value)));
 function openSeal(id){showPage('dna');el('seal-select').value=id;renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===id));}
 async function sync(){
- if(!discovery||!db||!token||document.hidden&&!(discovery instanceof AgentP2P))return;
+ if(!discovery||!db||!token||document.hidden&&!(direct()))return;
  const s=await db.readSnapshot();discovery.sync({id:s.identity.mindlingId,fingerprint:s.record.fingerprint});
 }
 async function start(){
@@ -101,13 +133,14 @@ async function start(){
   discovery?.stop();
   const fetcher=async(url,options)=>{
    const endpoint=url.split('/').pop();
+   const category=endpoint==='p2p-signal'&&JSON.parse(options.body).op==='join'?'p2p-discovery':endpoint;
    const target=endpoint==='p2p-signal'?'/api/mindling/p2p-signal':'/api/mindling/agent-sandbox?action='+encodeURIComponent(endpoint);
-   const response=await meter.measure(endpoint,options.body,()=>fetch(target,{...options,headers:{...options.headers,Authorization:'Bearer '+token}}));
+   const response=await meter.measure(category,options.body,()=>fetch(target,{...options,headers:{...options.headers,Authorization:'Bearer '+token}}));
    renderPerformance();
    if(response.status===401){authError=true;token='';discovery?.stop();el('disconnect').disabled=true;render();}
    return response;
   };
-  discovery=el('transport').value==='p2p'?new AgentP2P(db,render,{fetcher,role:el('p2p-role').value,room:el('p2p-room').value.trim(),onKnowledge:render}):new AgentDiscovery(db,render,{scope:'sandbox',fetcher,onKnowledge:render});
+  discovery=el('transport').value==='multi'?new AgentMultiPeer(db,render,{fetcher,room:el('p2p-room').value.trim(),capacity:Number(el('peer-budget').value),onKnowledge:render}):el('transport').value==='p2p'?new AgentP2P(db,render,{fetcher,role:el('p2p-role').value,room:el('p2p-room').value.trim(),onKnowledge:render}):new AgentDiscovery(db,render,{scope:'sandbox',fetcher,onKnowledge:render});
   await sync();el('disconnect').disabled=false;
  }catch(e){setStatus('unavailable',e.message);}finally{busy=false;el('start').disabled=false;render();}
 }
@@ -120,7 +153,7 @@ el('reset').addEventListener('click',async()=>{
  finally{busy=false;el('reset').disabled=false;el('start').disabled=false;render();}
 });
 document.addEventListener('visibilitychange',()=>{
- if(discovery instanceof AgentP2P){
+ if(direct()){
   // Hiding a tab is not disconnecting. WebRTC and signed lease checks
   // continue independently of the visible dashboard and renderer.
   if(!document.hidden){discovery.resume();render();renderPerformance();}
@@ -129,11 +162,11 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)discovery?.stop();else void sync().then(render);
 });
 window.addEventListener('pagehide',()=>{
- if(discovery instanceof AgentP2P){token='';discovery.stop();el('disconnect').disabled=true;}
+ if(direct()){token='';discovery.stop();el('disconnect').disabled=true;}
 });
 window.addEventListener('pageshow',()=>{render();renderPerformance();});
-window.addEventListener('online',()=>{if(!(discovery instanceof AgentP2P))void sync().then(render);});
-window.addEventListener('offline',()=>{discovery?.stop();if(discovery instanceof AgentP2P){token='';el('disconnect').disabled=true;}render();});
+window.addEventListener('online',()=>{if(!(direct()))void sync().then(render);});
+window.addEventListener('offline',()=>{discovery?.stop();if(direct()){token='';el('disconnect').disabled=true;}render();});
 let last=0;
 function animate(time){
  requestAnimationFrame(animate);
@@ -145,11 +178,11 @@ function animate(time){
 }
 async function init(){
  try{
-  db=await sandboxDatabase({seed:el('seed').value||null});
+  db=await sandboxDatabase({seed:el('seed').value||null,instance});
   const s=await db.readSnapshot();
   memoryView=new NeuralMemoryView(el('memory-view'),{onOpenMemorySeal:openSeal});memoryView.showSidebarTab(true);
   await draw();
-  el('start').disabled=false;el('reset').disabled=false;
+  el('start').disabled=false;el('reset').disabled=false;el('add-evidence').disabled=false;
   busy=false;render();
   try{
    brain=new BrainRenderer(el('brain'),null,{externallyScheduled:true});
@@ -163,7 +196,7 @@ async function init(){
 function renderPerformance(){
  const {total:t,recent:r,endpoints,elapsedMs}=meter.snapshot(),fmt=formatNetworkBytes,n=v=>v.toLocaleString('en-US');
  const mode=discovery?.mode||'disconnected',wake=discovery?.nextWake||0;
- el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected',signaling:'P2P signaling',authenticating:'Authenticating direct channel',p2p:'Authenticated P2P · Redis closed',failed:'P2P unavailable'})[mode]||mode;
+ el('performance-mode').textContent=({active:'Active',idle:'Idle · zero scheduled traffic',dormant:'Dormant · zero scheduled traffic',budget:'Budget pause',retry:'Retry backoff',disconnected:'Disconnected',signaling:'P2P signaling',authenticating:'Authenticating direct channel',p2p:'Authenticated P2P · Redis closed',multi:'Authenticated multi-peer P2P',failed:'P2P unavailable'})[mode]||mode;
  el('performance-wake').textContent=mode==='p2p'?'Direct connection · '+Math.floor((Date.now()-discovery.establishedAt)/1000)+' s established':mode==='failed'?(discovery.error||'Direct connection failed'):wake> Date.now()?'Next network cycle in '+Math.ceil((wake-Date.now())/1000)+' s':'No pending scheduled cycle';
  const set=(id,value)=>{el(id).textContent=value;};
  for(const [id,key] of [['redis','redisRequests'],['lua','luaCalls'],['api','apiCalls']]){
@@ -175,7 +208,18 @@ function renderPerformance(){
  set('perf-skips',n((discovery?.reusedHandshakes||0)+(discovery?.skippedConversations||0)+(discovery?.skippedOffers||0))+' avoided operations');
  set('perf-elapsed','Session: '+Math.floor(elapsedMs/1000)+' s · '+n(t.errors)+' failed API requests');
  set('perf-incomplete',t.unknown?n(t.unknown)+' incomplete measurements':'All returned measurements accounted for');
- const p=discovery instanceof AgentP2P?discovery.stats:null;
+ const p=direct()?discovery.stats:null;
+ el('multi-performance').hidden=!multi();
+ if(multi()){
+  const d=endpoints.find(([key])=>key==='p2p-discovery')?.[1];
+  set('perf-links',String(discovery.connections.length));set('perf-budget',discovery.capacity+' simultaneous connection budget');
+  set('perf-dialogue',n(p.dialogue)+' / '+n(p.reflections));set('perf-relays',n(p.relays)+' relay frames');
+  set('perf-directory',n(d?.redisRequests||0));set('perf-directory-bytes',fmt((d?.redisSent||0)+(d?.redisReceived||0)));
+  el('toggle-discovery').textContent=discovery.discoveryEnabled?'Pause discovery for benchmark':'Resume discovery';
+  el('toggle-discovery').disabled=!discovery.context;
+  set('discovery-note',discovery.scanning?'Discovery request in progress':discovery.discoveryEnabled?'Discovery enabled · separate Redis cost':'Discovery paused · existing channels remain active');
+  const host=el('perf-peer-links');host.replaceChildren();for(const link of discovery.links){const row=document.createElement('tr');for(const value of [link.id,link.mode+(link.error?' · '+link.error:''),link.path,n(link.stats.sent)+' / '+n(link.stats.received),fmt(link.stats.sentBytes+link.stats.receivedBytes)]){const c=document.createElement('td');c.textContent=value;row.append(c);}host.append(row);}
+ }
  el('p2p-performance').hidden=!p;
  set('perf-p2p-frames',p?n(p.sent)+' / '+n(p.received):'0 / 0');set('perf-p2p-verified',n(p?.verified||0)+' verified inbound frames');
  set('perf-p2p-bytes',fmt((p?.sentBytes||0)+(p?.receivedBytes||0)));set('perf-p2p-path',p?discovery.candidateType:'Connection path unknown');
@@ -185,8 +229,9 @@ function renderPerformance(){
   const row=document.createElement('tr');for(const value of [name,n(v.apiCalls),n(v.redisRequests),n(v.luaCalls),fmt(v.redisSent+v.redisReceived)]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}host.append(row);
  }
 }
+el('toggle-discovery').addEventListener('click',()=>{if(multi())discovery.setDiscovery(!discovery.discoveryEnabled);renderPerformance();});
 el('performance-reset').addEventListener('click',()=>{meter.reset();discovery?.resetCounters?.();if(discovery){discovery.reusedHandshakes=0;discovery.skippedConversations=0;discovery.skippedOffers=0;}renderPerformance();});
 setInterval(()=>{if(!document.hidden)renderPerformance();},1000);
-setInterval(()=>{if(discovery instanceof AgentP2P)void discovery.inspectPath();},5000);
+setInterval(()=>{if(direct())void discovery.inspectPath();},5000);
 renderPerformance();
 void init();

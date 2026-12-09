@@ -1,8 +1,10 @@
 // Dedicated sandbox database; never open production storage.
 const NAME='mindling-agent-sandbox-v1';
-export async function openAgentSandbox(){
+export async function openAgentSandbox(instance=null){
+ if(instance!==null&&(typeof instance!=='string'||!/^[a-zA-Z0-9_-]{1,32}$/.test(instance)))throw Error('Invalid sandbox instance');
+ const name=instance===null?NAME:NAME+'-'+instance;
  const db=await new Promise((resolve,reject)=>{
-  const r=indexedDB.open(NAME,1);
+  const r=indexedDB.open(name,1);
   r.onupgradeneeded=()=>r.result.createObjectStore('state');
   r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
  });

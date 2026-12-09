@@ -8,6 +8,7 @@ import {specializationFor} from '../pathways/specialization-taxonomy.js';
 import {assignCategory} from '../semantic/memory-intelligence.js';
 import {growCanonical} from '../brain/canonical-growth.js';
 import {verifyExchange} from './agent-knowledge-exchange.js';
+import {verifyRelay} from './agent-knowledge-relay.js';
 export function memoryTopicCompatible(memory,topic){
  const family=specializationFor(topic)?.family;
  return !!family&&classifyKnowledge(memory).pathwayId===family;
@@ -54,10 +55,15 @@ export function appendReceivedMemory(mind,memory){
 }
 // Historical origin verification checks the original signed bytes at their
 // signed time; it does not pretend the original short-lived packet is live now.
-export async function verifyReceivedOrigin(memory,recipient=memory?.exchangeOrigin?.recipient){
+export async function verifyReceivedOrigin(memory,recipient=memory?.exchangeRelay?.payload?.recipient??memory?.exchangeOrigin?.recipient){
  const o=memory?.exchangeOrigin;
  if(!o)return null;
  try{
+  if(memory.exchangeRelay){
+   const wire=memory.exchangeRelay;
+   const {relay,original,memory:source}=await verifyRelay(wire,{recipient,now:wire.payload.createdAt});
+   return {valid:original.id===o.offerId&&original.sender===o.sender&&original.mindlingId===o.mindlingId&&original.profile.proof.hash===o.proofHash&&original.recipient===o.recipient&&relay.sender===o.recipient,contentMatches:source.content===memory.content,mindlingId:original.mindlingId};
+  }
   const header=JSON.parse(o.offerHeader);
   const offer=await verifyExchange({header:o.offerHeader,profile:{scope:o.scope,topic:o.topic,proof:o.proof},certificate:o.certificate,signatures:o.offerSignatures},{scope:o.scope,recipient,now:header.createdAt});
   const original=JSON.parse(offer.profile.proof.snapshot)[2];
