@@ -9,6 +9,7 @@ import {originPathways} from '../pathways/pathways.js';
 
 const MAX_LOG=40,MAX_RECORDS=256;
 const list=value=>Array.isArray(value)?value:[];
+const limitRecords=(records,scope)=>scope==='sandbox'?records:records.slice(-MAX_RECORDS);
 const same=(x,peer,hash)=>x.peer===peer&&x.hash===hash;
 const decisionFor=(mind,message)=>list(mind.networkReceived).find(x=>x.peer===message.sender&&x.offerId===message.id&&x.hash===message.profile.proof.hash);
 function history(mind,event){
@@ -105,14 +106,14 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
     await write(s=>{
      if(!list(s.mind.networkPending).some(x=>same(x,peer.fingerprint,p.proofHash)&&x.offerId===p.offerId))throw Error('Receipt already applied');
      s.mind.networkPending=list(s.mind.networkPending).filter(x=>x.offerId!==p.offerId);
-     s.mind.networkSent=[...list(s.mind.networkSent).filter(x=>!same(x,peer.fingerprint,p.proofHash)),{peer:peer.fingerprint,hash:p.proofHash,offerId:p.offerId,decision:p.decision,retryAt:Date.now()+600000}].slice(-MAX_RECORDS);
+     s.mind.networkSent=limitRecords([...list(s.mind.networkSent).filter(x=>!same(x,peer.fingerprint,p.proofHash)),{peer:peer.fingerprint,hash:p.proofHash,offerId:p.offerId,decision:p.decision,retryAt:Date.now()+600000,...(scope==='sandbox'?{content:pending.content}:{})}],scope);
      history(s.mind,event);return s;
     });emit(event);continue;
    }
    const original=JSON.parse(message.profile.proof.snapshot)[2];
    let prior=decisionFor((await read()).mind,message),decision=prior?.decision;
    const remember=(s,outcome,memoryId=null)=>{
-    s.mind.networkReceived=[...list(s.mind.networkReceived),{peer:message.sender,offerId:message.id,hash:message.profile.proof.hash,decision:outcome,memoryId}].slice(-MAX_RECORDS);
+    s.mind.networkReceived=limitRecords([...list(s.mind.networkReceived),{peer:message.sender,offerId:message.id,hash:message.profile.proof.hash,decision:outcome,memoryId}],scope);
     history(s.mind,{id:message.id,at:Date.now(),direction:'incoming',peer:peer.id,decision:outcome,content:String(original.content).slice(0,2000)});
    };
    if(!prior){
@@ -161,7 +162,8 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
   await write(s=>{
    const memory=s.mind.memories.find(m=>m.id===candidate.id);
    if(!memory||memorySnapshot(memory)!==proof.snapshot||!approvedKnowledgeProofs(s.mind,ledger,topic,scope).some(x=>x.hash===candidate.hash))throw Error('Sharing permission changed');
-   s.mind.networkPending=[...list(s.mind.networkPending).filter(x=>x.peer!==peer.fingerprint&&x.expiresAt>Date.now()),pending].slice(-8);return s;
+   const items=[...list(s.mind.networkPending).filter(x=>x.peer!==peer.fingerprint&&x.expiresAt>Date.now()),pending];
+   s.mind.networkPending=scope==='sandbox'?items:items.slice(-8);return s;
   });
  }
  // Verify permission and exact signed snapshot again before every retry.

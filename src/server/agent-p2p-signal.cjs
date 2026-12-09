@@ -9,21 +9,39 @@ local function call(...) n=n+1;return redis.call(...) end
 local function run()
  local rate=call('INCR',KEYS[2])
  if rate==1 then call('EXPIRE',KEYS[2],120) end
- if rate>60 then return {429} end
+ if rate>tonumber(ARGV[6]) then return {429} end
  local op=ARGV[1]
  local session=ARGV[2]
  local sender=ARGV[3]
  local recipient=ARGV[4]
  local wire=ARGV[5]
- if op=='offer' then
+ if op=='join' then
+  local now=tonumber(ARGV[7])
+  local entries=call('HGETALL',KEYS[1])
+  local members={}
+  local size=0
+  for i=1,#entries,2 do
+   local item=cjson.decode(entries[i+1])
+   if item.expiresAt<=now then call('HDEL',KEYS[1],entries[i])
+   elseif entries[i]~=sender then members[#members+1]=item;size=size+1 end
+  end
+  if size>=64 then return {409} end
+  local member=cjson.decode(wire)
+  local previous=call('HGET',KEYS[1],sender)
+  if previous and cjson.decode(previous).createdAt>=member.createdAt then return {409} end
+  call('HSET',KEYS[1],sender,wire)
+  call('EXPIRE',KEYS[1],300)
+  members[#members+1]=member
+  return {200,cjson.encode(members)}
+ elseif op=='offer' then
   local current=call('HGET',KEYS[1],'session')
   if current then return {409} end
-  call('HSET',KEYS[1],'session',session,'sender',sender,'offer',wire)
+  call('HSET',KEYS[1],'session',session,'sender',sender,'recipient',recipient,'offer',wire)
   call('EXPIRE',KEYS[1],120)
   return {200}
  elseif op=='answer' then
-  local fields=call('HMGET',KEYS[1],'session','sender','answer')
-  if fields[1]~=session or fields[2]~=recipient or sender==recipient or fields[3] then return {409} end
+  local fields=call('HMGET',KEYS[1],'session','sender','answer','recipient')
+  if fields[1]~=session or fields[2]~=recipient or sender==recipient or fields[3] or (fields[4] and fields[4]~='' and fields[4]~=sender) then return {409} end
   call('HSET',KEYS[1],'answer',wire)
   return {200}
  elseif op=='read-offer' then
@@ -57,16 +75,19 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    let body;
    try{body=JSON.parse(raw);}catch{return fail(400,'INVALID_SIGNAL');}
    const {room,op,session,wire}=body||{};
-   if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
+   if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer','join'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
    let p={sender:'',recipient:''};
-   if(op==='offer'||op==='answer'){
-    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room,session,kind:op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
+   if(op==='offer'||op==='answer'||op==='join'){
+    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room,session,kind:op==='join'?'presence':op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
    }
    const url=process.env.MINDLING_NETWORK_REDIS_REST_URL,redisToken=process.env.MINDLING_NETWORK_REDIS_REST_TOKEN;
    if(typeof url!=='string'||!url.startsWith('https://')||!redisToken)return fail(503,'SIGNAL_UNAVAILABLE');
    const prefix='mindling:{agent-sandbox-p2p-v1}:';
    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
-   const args=[2,prefix+hash(token+':'+room),prefix+'rate:'+hash(ip)+':'+Math.floor(clock()/60000),op,session||'',p.sender,p.recipient||'',wire?JSON.stringify(wire):''];
+   const multi=op==='join'||room.startsWith('mp-');
+   if(op==='join'&&room.startsWith('mp-'))return fail(400,'INVALID_COMMUNITY');
+   const member=op==='join'?{fingerprint:p.sender,id:p.mindlingId,session:p.session,createdAt:p.createdAt,expiresAt:p.expiresAt}:null;
+   const args=[2,prefix+hash(token+':'+(op==='join'?'directory:':'pair:')+room),prefix+'rate:'+(multi?'multi:':'legacy:')+hash(ip)+':'+Math.floor(clock()/60000),op,session||'',p.sender,p.recipient||'',member?JSON.stringify(member):wire?JSON.stringify(wire):'',multi?600:60,clock()];
    async function command(parts){
     const text=JSON.stringify(parts);metrics.requests++;metrics.sentBytes+=Buffer.byteLength(text);
     try{
@@ -83,7 +104,7 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    if(result===null)result=await command(['EVAL',SCRIPT,...args]);
    if(!Array.isArray(result))return fail(503,'SIGNAL_UNAVAILABLE');
    if(result[0]!==200)return fail(result[0]===429?429:result[0]===409?409:400,'SIGNAL_CONFLICT');
-   return res.status(200).json({wire:result[1]?JSON.parse(result[1]):null});
+   return res.status(200).json(op==='join'?{members:result[1]?JSON.parse(result[1]):[]}:{wire:result[1]?JSON.parse(result[1]):null});
   }catch{return fail(503,'SIGNAL_UNAVAILABLE');}
  };
 }

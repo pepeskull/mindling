@@ -35,6 +35,20 @@ const FACTS=[
  ['State machines','Finite state machines model behavior as states and transitions.'],
  ['Multiplayer games','Server authority can help resolve conflicting client actions.']
 ];
+const ADDITIONAL_FACTS=[
+ ['Navigation meshes','A navigation mesh represents traversable areas for movement planning.'],
+ ['Animation blending','Animation blending combines weighted poses from different animation clips.'],
+ ['Physics substeps','Physics substeps split a simulation interval into smaller updates.'],
+ ['Network interpolation','Network interpolation can smooth movement between received state updates.'],
+ ['Camera occlusion','Camera occlusion handling can reveal a character hidden by scene geometry.'],
+ ['Performance profiling','Profiling measures execution time and resource use to locate bottlenecks.'],
+ ['Player telemetry','Player telemetry records selected gameplay events for analysis.'],
+ ['Dynamic obstacles','Dynamic obstacles can require a navigation plan to be updated.'],
+ ['Steering behaviors','Steering behaviors generate local movement adjustments from environmental inputs.'],
+ ['Object pooling','Object pooling reuses allocated objects rather than repeatedly creating them.'],
+ ['Input remapping','Input remapping allows players to assign actions to different controls.'],
+ ['Checkpoint recovery','Checkpoint recovery can restore a known game state after failure.']
+];
 // A seed reproduces the fixture distribution, never the identity keys.
 export async function createSandboxAgent(seed=null,{activation='sandbox'}={}){
  const identity=await createLocalIdentity(),now=Date.now();
@@ -59,13 +73,13 @@ export async function createSandboxAgent(seed=null,{activation='sandbox'}={}){
  }
  return {seed,identity,record,state:{mind},seals,head:{id:memoryHeadId(record.fingerprint),fingerprint:record.fingerprint,count:seals.length,hash:previous}};
 }
-export async function sandboxDatabase({seed=null}={}){
- const store=await openAgentSandbox();
+export async function sandboxDatabase({seed=null,instance=null}={}){
+ const store=await openAgentSandbox(instance);
  const ensure=async()=>lifecycleLock(async()=>{
   let saved=await store.read();if(!saved){await store.compareSave(null,await createSandboxAgent(seed));saved=await store.read();}return saved;
  },true);
  await ensure();
- return {
+ const api={
   readSnapshot:store.read,
   async get(name,id){if(name!=='gameplay'||id!=='primary')throw Error('Sandbox store unsupported');return {state:(await store.read()).state};},
   async readQdna(id){const s=await store.read();if(s.identity.mindlingId!==id)throw Error('Sandbox identity changed');return {identity:s.identity,record:s.record,marker:{fingerprint:s.record.fingerprint}};},
@@ -89,7 +103,23 @@ export async function sandboxDatabase({seed=null}={}){
     return next;
    },true);
   },
+  async addFixture(){
+   let added=null;
+   await api.changeGameplay(s=>{
+    const mind=s.mind;
+    if(mind.memories.length>=1000)return s;
+    const known=new Set(mind.memories.map(m=>normalize(m.content)));
+    const available=[...FACTS,...ADDITIONAL_FACTS].filter(([,content])=>!known.has(normalize(content)));
+    const fact=available[(parseInt(mind.id.slice(-4),16)+mind.memories.length)%available.length];
+    if(!fact)return s;
+    const [concept,content]=fact,now=Date.now();
+    const memory={id:crypto.randomUUID(),concept,content,normalized:normalize(content),normalizedConcept:normalize(concept),createdAt:now,...newMemoryEvolution(now),contentIntegrity:capturedContent(content),networkShareable:true,networkTopic:'Gaming',source:'SANDBOX_FIXTURE',intelligence:{kind:'claim',current:true,verification:'unverified-agent-claim'},relatedMemoryIds:[]};
+    Object.assign(memory,growCanonical(mind,'fixture:'+memory.id));assignCategory(mind,memory,{category:'Gaming',topic:concept});mind.memories.push(memory);added=concept;return s;
+   });
+   return added;
+  },
   async reset(seed=null){return lifecycleLock(async()=>{const old=await store.read();await store.compareSave(old.revision,await createSandboxAgent(seed));},true);},
   close:store.close
  };
+ return api;
 }
