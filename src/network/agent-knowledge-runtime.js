@@ -154,7 +154,12 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  let pending=list(state.mind.networkPending).find(x=>x.peer===peer.fingerprint&&x.expiresAt>now);
  if(pending&&!candidates.some(p=>p.hash===pending.hash))return {work:activity,failed:false,skippedOffers}; // permission revoked or version changed
  if(!pending){
-  const candidate=candidates.find(p=>!sent.some(x=>same(x,peer.fingerprint,p.hash)&&(x.decision!=='deferred'||x.retryAt>now)));
+  let candidate;
+  for(const p of candidates){
+   if(sent.some(x=>same(x,peer.fingerprint,p.hash)&&(x.decision!=='deferred'||x.retryAt>now)))continue;
+   if(transport?.canOffer&&!await transport.canOffer(state.mind.memories.find(m=>m.id===p.id)))continue;
+   candidate=p;break;
+  }
   if(!candidate)return {work:activity,failed:false,skippedOffers};
   const proof=canonicalMemoryProof(candidate.seal,{fingerprint:context.fingerprint,mindlingId:context.id,issuedAt:now});
   const wire=await sign('memory-offer',{scope,topic,proof}),h=JSON.parse(wire.header);
