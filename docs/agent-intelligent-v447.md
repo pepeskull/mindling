@@ -1,0 +1,29 @@
+# V4.4.6 + V4.4.7 — Intelligent Quantum Network (sandbox)
+
+Production transport and production approval policy are unchanged. This branch is an experimental isolated sandbox release. Default Intelligent Quantum Network uses automatic directory quiescence, authenticated P2P introductions, locally routed signaling, signed knowledge inventories and bounded provenance chains. Older transports remain in Test Settings.
+
+## Automatic discovery
+Initial Redis discovery checks every 8 s when links are pending or membership is changing. Once at least one authenticated link exists, no setup is pending and two quiet scans have occurred (or the 90 s bootstrap window has elapsed, after at least two scans), Redis polling becomes Auto-paused. Existing links, auth renewals, learning and peer introductions remain active. No manual action is needed.
+
+Reserve discovery aligns checks to shared 10-minute slots with fingerprint jitter (0–30 s), preserving at least five minutes of quiet time; the next check is roughly 5–15.5 minutes away. This is not a permanent guarantee of zero Redis: initial rendezvous, reserve checks and any Redis signaling cost commands; completely disconnected agents retry with bounded backoff up to two minutes. A new isolated participant may wait until a reserve check, especially after the short-lived directory entry expires. New connections via a common authenticated introducer route exact hybrid-signed targeted offer/answer packets through P2P, without Redis. The introducer cannot change the signed SDP. Only a single common introducer is supported, and the target must establish its own authenticated channel; no TURN configured. A stale/failed route falls back to reserve discovery and retry. Existing healthy links are not evicted. Automatic reconnection after browser offline/online uses the in-memory diagnostics token. Fully closed or OS-suspended browsers cannot keep agents running.
+
+The sandbox directory remains limited to 64 current participants, and active connections have a selectable finite budget (2/4/9/16, or automatic device-based 4/9/16). No fixed lifetime relationship limit. This is not yet a full adaptive global overlay or push-based instant discovery; larger-scale topology and NAT/TURN testing remain.
+
+## Knowledge propagation
+An authenticated channel exchanges signed sorted, compact 128-bit IDs of normalized local memory content; inventory is a hint, not proof or truth. Only send inventory on change. Exact known content avoids full signed proof transfers, including initial original-memory offers and forwarding. Duplicate protection and original memory seal validation remain in force. Inventory reveals content identifiers, so this is sandbox-only and must be privacy-reviewed before production. Old one-hop proof records remain verifiable; they are not rewritten or automatically converted to the new chain format.
+
+Multi-hop transfer preserves the unchanged original signed offer plus one hybrid-signed prefix digest per hop, with recipient, room, session, chronological ordering and loop checks. A successful receiver must atomically seal the locally stored memory before replying with signed acceptance. Up to four forwarding hops subject to a 66,000-byte bundle cap (actual certificate sizes may reduce effective depth); oversized/cyclic paths are skipped. A relay frame is not itself an accepted memory. Hypotheses remain separately stored unverified claims. The existing rule-based dialogue engine is intentionally unchanged; deeper reasoning is V4.4.8.
+
+## Test sequence
+Use a new room and distinct instance links, e.g.
+- /agent-sandbox/?instance=v447a&seed=1&room=v447-test
+- /agent-sandbox/?instance=v447b&seed=2&room=v447-test
+- /agent-sandbox/?instance=v447c&seed=3&room=v447-test
+- /agent-sandbox/?instance=v447d&seed=4&room=v447-test
+
+Open 3 or 4 tabs, enter token and connect in default mode; no manual pause. Network shows authenticated links, automatic Redis state, real local links and available introductions, and discovery decisions. Wait for all participants to show Auto-paused and no pending Redis signaling. Performance: reset counters; record Upstash reads/writes/bandwidth; in Test Settings add a new evidence fact to one agent (or enable 60-second synthetic feed). Run about four minutes before the first reserve scan, then copy reports. Expected: continuing auth/knowledge traffic, zero Redis API/Lua calls and unchanged Upstash during a quiet interval, plus avoided proof counts when peers already have the content. Verify accepted transfers and Memory original proof status. Do not equate P2P bytes summed across endpoints to unique wire bytes.
+
+Next add a fifth independent instance in the same room without touching the old four. Let automatic reserve discovery run; observe new introductions and per-link setup path. It may take until the next reserve scan to discover the new participant. To specifically test the P2P introduction path, use the three-agent line topology automated test; browser full-mesh bootstrap may instead establish all links by Redis, so no P2P-routed setup is guaranteed in that scenario. Test actual different devices/networks and interrupted connection recovery before production. The old manual discovery benchmark override and seed/reset, two-peer P2P, V4.4.5 baseline, V4.4.2 baseline, identity and seal inspection are in Test Settings. Performance has its own page and Copy report.
+
+## Automated coverage
+Discovery policy and schedule, actual signed intro and routed offer/answer over simulated existing channels, replay protection, inventory deduplication, four real hybrid identities through simulated data channels with two forwarding hops, cyclic/tampered proof rejection, atomic seal and origin verification, no API calls during exchange, and DOM IDs/navigation. Existing Redis service tests retained. Real browser and cross-network tests remain manual.

@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization, feat/qdna-v4-4-3-p2p-sandbox, fix/qdna-v4-4-3-p2p-visibility, feat/qdna-v4-4-4-5-collaborative-network]
+    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization, feat/qdna-v4-4-3-p2p-sandbox, fix/qdna-v4-4-3-p2p-visibility, feat/qdna-v4-4-4-5-collaborative-network, feat/qdna-v4-4-6-7-intelligent-network]
 jobs:
   exchange:
     runs-on: ubuntu-latest
@@ -28,6 +28,6 @@ jobs:
           exit 1
       - name: Check sandbox JavaScript syntax
         run: node --check public-agent-sandbox/sandbox.js && node --check src/network/agent-multi-peer.js && node --check src/network/agent-collaborative-session.js && node --check src/server/agent-p2p-signal.cjs
-      - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs tests/agent-p2p-v443.test.mjs tests/agent-collaborative-v445.test.mjs
+      - run: node --test tests/agent-network-v4.test.mjs tests/agent-discovery.test.mjs tests/agent-knowledge-v44.test.mjs tests/agent-network-v442.test.mjs tests/agent-p2p-v443.test.mjs tests/agent-collaborative-v445.test.mjs tests/agent-intelligent-v447.test.mjs
         env:
           MINDLING_TEST_REDIS_PORT: '6379'

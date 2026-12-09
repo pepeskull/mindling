@@ -20,15 +20,15 @@ local function run()
   local entries=call('HGETALL',KEYS[1])
   local members={}
   local size=0
+  local previous=nil
   for i=1,#entries,2 do
    local item=cjson.decode(entries[i+1])
    if item.expiresAt<=now then call('HDEL',KEYS[1],entries[i])
-   elseif entries[i]~=sender then members[#members+1]=item;size=size+1 end
+   elseif entries[i]~=sender then members[#members+1]=item;size=size+1 else previous=item end
   end
   if size>=64 then return {409} end
   local member=cjson.decode(wire)
-  local previous=call('HGET',KEYS[1],sender)
-  if previous and cjson.decode(previous).createdAt>=member.createdAt then return {409} end
+  if previous and previous.createdAt>=member.createdAt then return {409} end
   call('HSET',KEYS[1],sender,wire)
   call('EXPIRE',KEYS[1],300)
   members[#members+1]=member

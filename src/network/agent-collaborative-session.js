@@ -1,12 +1,13 @@
 import {verifyP2P} from './agent-p2p-proof.js';
 import {validateDialogue,nextQuestion,replyTo,dialogueText,exactEvidence,ownsQuestion} from './agent-collaborative-reasoning.js';
 import {originalOffer,verifyRelay} from './agent-knowledge-relay.js';
+import {propagationRoot,appendPropagation,verifyPropagation,prefixHash} from './agent-knowledge-propagation.js';
 import {assessKnowledge,receivedMemory,appendReceivedMemory} from './agent-knowledge-policy.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 const RELAY_INTERVAL=15000,DIALOGUE_INTERVAL=12000;
 const initial=(peer)=>({id:peer.id,fingerprint:peer.fingerprint,firstSeen:Date.now(),lastSeen:Date.now(),sessions:0,questions:{},relayed:{},events:[],hypotheses:[]});
 export class CollaborativeSession{
- constructor(link){this.link=link;this.generation=link.generation;this.ready=false;this.lastDialogue=0;this.lastRelay=0;}
+ constructor(link){this.link=link;this.generation=link.generation;this.ready=false;this.lastDialogue=0;this.lastRelay=0;this.pendingPropagation=null;this.blockedPropagation=new Set();}
  active(g=this.generation){return this.link.current(g)&&this.link.active();}
  async mind(){await assertNetworkContext(this.link.db,this.link.context);if(!this.active())throw Error('Collaboration canceled');return (await this.link.db.get('gameplay','primary')).state.mind;}
  async change(fn,seal=null){
@@ -67,6 +68,55 @@ export class CollaborativeSession{
   if(p.kind==='question')await this.sendDialogue(replyTo(p,'answer'));
   else if(p.kind==='answer')await this.sendDialogue(replyTo(p,'reflection'));
  }
+ async receivePropagation(type,wire,generation){
+  const l=this.link;if(!this.active(generation))return;await this.ensure();
+  const expected={room:l.room,session:l.session,sender:l.peer.fingerprint,recipient:l.context.fingerprint};
+  if(type==='relay-receipt'){
+   const verified=await verifyP2P(wire,{...expected,kind:'relay-receipt'}),p=JSON.parse(verified.sdp);
+   if(!p||Object.keys(p).join(',')!=='prefix,rootHash,decision'||!['accepted','duplicate','deferred','rejected'].includes(p.decision)||!['prefix','rootHash'].every(k=>typeof p[k]==='string'&&/^[a-f0-9]{96}$/.test(p[k])))throw Error('Invalid propagation receipt');
+   const pending=this.pendingPropagation;
+   if(!this.active(generation)||!pending||pending.prefix!==p.prefix||pending.rootHash!==p.rootHash)return;
+   await this.change((m,r)=>{
+    r.relayed[p.rootHash]={decision:p.decision,at:Date.now(),retryAt:Date.now()+600000};
+    r.events=[{id:p.prefix,kind:'relay',at:Date.now(),direction:'outgoing',text:'Propagation '+p.decision+': '+pending.concept},...r.events].slice(0,30);
+   });
+   this.pendingPropagation=null;l.stats.verified++;if(p.decision==='accepted')l.stats.relayAccepted++;l.onChange();return;
+  }
+  const v=await verifyPropagation(wire,expected);if(!this.active(generation))return;
+  const prefix=await prefixHash(wire.root,wire.hops),rootHash=v.original.profile.proof.hash;
+  let decision=assessKnowledge(await this.mind(),v.original);
+  if(decision==='accepted'){
+   const memory=receivedMemory(v.original,wire.root);memory.exchangePropagation=structuredClone(wire);
+   try{await this.change((m,r)=>{
+    if(assessKnowledge(m,v.original)!=='accepted')throw Error('Propagation decision changed');
+    appendReceivedMemory(m,memory);
+    m.networkExchangeHistory=[{id:prefix,at:Date.now(),direction:'incoming',peer:l.peer.id,decision:'accepted',content:memory.content},...(m.networkExchangeHistory||[])].slice(0,40);
+    r.events=[{id:prefix,kind:'relay',at:Date.now(),direction:'incoming',text:'Forwarded knowledge accepted: '+memory.concept+' · '+v.hops+' hops'},...r.events].slice(0,30);
+   },memory.id);}catch(e){decision=assessKnowledge(await this.mind(),v.original);if(decision==='accepted')throw e;}
+  }
+  if(!this.active(generation))return;
+  const receipt=await this.signed('relay-receipt',{prefix,rootHash,decision});
+  if(!this.active(generation))return;l.send('relay-receipt',receipt);
+  l.stats.verified++;l.stats.relays++;l.pulse('incoming',prefix);l.onChange();
+ }
+ async propagate(generation){
+  const l=this.link,now=Date.now();
+  if(this.pendingPropagation){if(now-this.pendingPropagation.at<90000)return;this.pendingPropagation=null;}
+  const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
+  const memories=mind.memories.filter(m=>m.exchangeOrigin?.scope==='sandbox'&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&!this.blockedPropagation.has(m.exchangeOrigin.proofHash));
+  for(const memory of memories){
+   const rootHash=memory.exchangeOrigin.proofHash,prior=r.relayed[rootHash];
+   if(prior&&(typeof prior!=='object'||prior.decision!=='deferred'||prior.retryAt>now))continue;
+   if(!await l.inventory.canOffer(memory))continue;
+   const root=propagationRoot(memory);if(!root)continue;
+   const bundle=await appendPropagation(root,l);
+   if(!bundle){this.blockedPropagation.add(rootHash);continue;}
+   if(!this.active(generation))return;
+   const prefix=await prefixHash(bundle.root,bundle.hops);
+   this.pendingPropagation={prefix,rootHash,concept:memory.concept,at:now};
+   l.send('propagation',bundle);l.stats.relays++;l.pulse('outgoing',prefix);l.onChange();return;
+  }
+ }
  async tick(generation){
   if(!this.active(generation))return;await this.ensure();const l=this.link;
   const now=Date.now();
@@ -76,6 +126,7 @@ export class CollaborativeSession{
    if(p)await this.sendDialogue(p);
   }
   if(now-this.lastRelay<RELAY_INTERVAL)return;this.lastRelay=now;
+  if(l.smart){await this.propagate(generation);return;}
   const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
   const memory=mind.memories.find(m=>m.exchangeOrigin?.scope==='sandbox'&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&m.exchangeOrigin.sender!==l.peer.fingerprint&&!r.relayed[m.exchangeOrigin.proofHash]);
   if(!memory)return;

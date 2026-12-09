@@ -6,6 +6,7 @@ import {runKnowledgeExchange} from './agent-knowledge-runtime.js';
 import {verifyExchange} from './agent-knowledge-exchange.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {CollaborativeSession} from './agent-collaborative-session.js';
+import {KnowledgeInventory} from './agent-knowledge-inventory.js';
 const MAX_FRAME=70000,MAX_INBOX=32,TOPIC='Gaming';
 const enc=new TextEncoder();
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{
@@ -23,19 +24,19 @@ async function gather(pc,signal){
  if(signal.aborted||!pc.localDescription?.sdp)throw Error('ICE canceled');
  return pc.localDescription.sdp;
 }
-const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,errors:0});
+const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,errors:0});
 export class AgentP2P {
- constructor(db,onChange,{fetcher,role,room,expectedPeer=null,collaborative=false,onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
+ constructor(db,onChange,{fetcher,role,room,expectedPeer=null,collaborative=false,smart=false,signaler=null,onMesh=()=>{},onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
   if(!['offer','answer'].includes(role)||typeof room!=='string'||!ROOM.test(room))throw Error('Choose a P2P role and valid room');
-  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.expectedPeer=expectedPeer;this.collaborative=collaborative;this.rtcFactory=rtcFactory;
+  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.expectedPeer=expectedPeer;this.collaborative=collaborative;this.smart=smart;this.signaler=signaler;this.onMesh=onMesh;this.rtcFactory=rtcFactory;
   this.context=null;this.state='idle';this.mode='disconnected';this.connections=[];this.peers=[];this.conversations=new Map();this.traffic=[];this.stats=emptyStats();this.candidateType='Unknown';this.error='';this.generation=0;this.nextWake=0;this.establishedAt=0;this.chain=Promise.resolve();
  }
- resetCounters(){this.stats=emptyStats();}
+ resetCounters(){this.stats=emptyStats();this.inventory?.avoided.clear();}
  sync(context){
   if(!context){this.stop();return;}
   if(this.context?.id===context.id&&this.context?.fingerprint===context.fingerprint)return;
   this.stop();this.context=context;this.controller=new AbortController();const generation=this.generation;
-  this.state='discovering';this.mode='signaling';this.candidateType='Unknown';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.collaboration=null;this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;
+  this.state='discovering';this.mode='signaling';this.candidateType='Unknown';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.collaboration=null;this.inventory=null;this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;
   this.onChange();
   void this.negotiate(generation).catch(e=>{if(this.current(generation))this.fail(e);});
  }
@@ -55,6 +56,7 @@ export class AgentP2P {
  }
  async signal(op,session,wire,generation){
   if(!this.current(generation)||this.establishedAt)throw Error('Signaling closed');
+  if(this.signaler)return this.signaler(op,session,wire,this.controller.signal);
   const response=await this.fetcher('/api/mindling/p2p-signal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal:this.controller.signal,body:JSON.stringify({room:this.room,op,session,wire})});
   if(!response.ok)throw Error(response.status===409?'P2P room busy; use a new shared room':response.status===429?'Signaling rate limit':'Signaling unavailable ('+response.status+')');
   const text=await response.text();if(enc.encode(text).length>70000)throw Error('Oversized signaling response');
@@ -93,7 +95,7 @@ export class AgentP2P {
   }else{
    pc.ondatachannel=e=>{if(this.current(generation))this.attach(e.channel,generation);else e.channel.close();};
    const offer=await this.waitFor('read-offer',null,generation);
-   const p=await verifyP2P(offer,{room:this.room,kind:'offer',recipient:this.expectedPeer?this.context.fingerprint:null});
+   const p=await verifyP2P(offer,{room:this.room,kind:'offer',sender:this.expectedPeer||undefined,recipient:this.expectedPeer?this.context.fingerprint:null});
    if(!this.current(generation))return;this.session=p.session;this.setPeer(p);
    await pc.setRemoteDescription({type:'offer',sdp:p.sdp});
    await pc.setLocalDescription(await pc.createAnswer());
@@ -131,6 +133,7 @@ export class AgentP2P {
   if(!this.establishedAt){
    this.establishedAt=Date.now();clearTimeout(this.connectTimer);this.state='ready';this.mode='p2p';
    this.connections=[this.link];this.peers=[this.peer];
+   if(this.smart)this.inventory=new KnowledgeInventory(this);
    if(this.collaborative)this.collaboration=new CollaborativeSession(this);
    this.onChange();void this.inspectPath();
   }
@@ -156,6 +159,18 @@ export class AgentP2P {
   if(!this.active())throw Error('Direct session not mutually authenticated');
   await assertNetworkContext(this.db,this.context);
   if(!this.current(generation))return;
+  if(frame.type==='mesh-intro'||frame.type==='mesh-signal'){
+   if(!this.smart)throw Error('Mesh control not enabled');
+   await this.onMesh(frame.type,frame.wire,this,generation);return;
+  }
+  if(frame.type==='inventory'){
+   if(!this.inventory)throw Error('Inventory not enabled');
+   await this.inventory.receive(frame.wire);return;
+  }
+  if(frame.type==='propagation'||frame.type==='relay-receipt'){
+   if(!this.smart||!this.collaboration||this.transcript.length!==3)throw Error('Propagation not ready');
+   await this.collaboration.receivePropagation(frame.type,frame.wire,generation);return;
+  }
   this.pruneTranscript();
   if(frame.type==='conversation'){
    if(this.transcript.length>=3)throw Error('Unexpected conversation turn');
@@ -206,8 +221,10 @@ export class AgentP2P {
    if(!this.current(generation)||!this.active())return;
    this.send('conversation',wire);this.rememberConversation(wires,messages,'outgoing');
   }
+  if(this.inventory&&this.active())await this.inventory.tick();
   if(this.transcript.length===3&&this.active()){
    await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:'sandbox',signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
+    ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory)}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id);this.onKnowledge(event);}}});
