@@ -75,18 +75,20 @@ export async function createSandboxAgent(seed=null,{activation='sandbox'}={}){
 }
 export async function sandboxDatabase({seed=null,instance=null}={}){
  const store=await openAgentSandbox(instance);
- const ensure=async()=>lifecycleLock(async()=>{
+ const lock=operation=>lifecycleLock(operation,true,'mindling-qdna-sandbox:'+store.name);
+ const ensure=async()=>lock(async()=>{
   let saved=await store.read();if(!saved){await store.compareSave(null,await createSandboxAgent(seed));saved=await store.read();}return saved;
- },true);
+ });
  await ensure();
  const api={
+  networkLock:lock,
   readSnapshot:store.read,
   async get(name,id){if(name!=='gameplay'||id!=='primary')throw Error('Sandbox store unsupported');return {state:(await store.read()).state};},
   async readQdna(id){const s=await store.read();if(s.identity.mindlingId!==id)throw Error('Sandbox identity changed');return {identity:s.identity,record:s.record,marker:{fingerprint:s.record.fingerprint}};},
   async assertAgentNetworkEligible(id,fingerprint){const s=await store.read();if(s.state.mind.id!==id||s.record.fingerprint!==fingerprint||s.state.mind.stage!==7||s.state.mind.life.lifeState!=='ALIVE')throw Error('Sandbox identity unavailable');},
   async readMemorySealLedger(fp){const s=await store.read();if(s.record.fingerprint!==fp)throw Error('Sandbox ledger changed');return {head:s.head,seals:s.seals};},
   async changeGameplay(reducer,{requireExchangeSeal=null,networkContext=null}={}){
-   return lifecycleLock(async()=>{
+   return lock(async()=>{
     const s=await store.read();
     if(networkContext&&(s.identity.mindlingId!==networkContext.id||s.record.fingerprint!==networkContext.fingerprint))throw Error('Sandbox identity changed');
     const next=reducer(structuredClone(s.state));
@@ -101,7 +103,7 @@ export async function sandboxDatabase({seed=null,instance=null}={}){
     if(networkContext&&(networkContext.expiresAt!==undefined&&networkContext.expiresAt<=Date.now()||networkContext.isCurrent&&!networkContext.isCurrent()))throw Error('Sandbox exchange expired before commit');
     await store.compareSave(s.revision,{...s,state:next,seals,head:{id:memoryHeadId(s.record.fingerprint),fingerprint:s.record.fingerprint,count:sequence,hash:previous}});
     return next;
-   },true);
+   });
   },
   async addFixture(){
    let added=null;
@@ -118,7 +120,7 @@ export async function sandboxDatabase({seed=null,instance=null}={}){
    });
    return added;
   },
-  async reset(seed=null){return lifecycleLock(async()=>{const old=await store.read();await store.compareSave(old.revision,await createSandboxAgent(seed));},true);},
+  async reset(seed=null){return lock(async()=>{const old=await store.read();await store.compareSave(old.revision,await createSandboxAgent(seed));});},
   close:store.close
  };
  return api;

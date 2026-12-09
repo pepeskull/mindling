@@ -63,10 +63,10 @@ function drawNetwork(){
  for(const [,list] of discovery?.conversations||[])for(const m of list)append(el('conversations'),m.sender===latest?.record.fingerprint?'Your Mindling':m.mindlingId,messageText(m.profile));
  if(!el('conversations').childElementCount)append(el('conversations'),'Awaiting conversation','Mindlings initiate their own conversations after a mutual handshake.');
 }
-const labels={'auto-paused':'Auto-paused','manual-paused':'Manual pause','bootstrap':'Discovering',scanning:'Scanning',active:'Active'};
+const labels={'auto-paused':'Auto-paused','manual-paused':'Manual pause','bootstrap':'Discovering',recovering:'Recovering',scanning:'Scanning',active:'Active'};
 function drawMesh(connections){
  const m=multi()&&discovery.context?discovery:null,mode=m?.discoveryMode;
- el('network-active').textContent=String(connections.length);el('network-known').textContent=String(Object.keys(latest?.state.mind.networkRelationships||{}).length);
+ el('network-active').textContent=String(connections.length);el('network-target').textContent=m?.automatic?m.expected+' available peer target · '+m.pending+' pending':'Authenticated P2P';el('network-known').textContent=String(Object.keys(latest?.state.mind.networkRelationships||{}).length);
  el('network-redis-state').textContent=mode?labels[mode]||mode:'Disconnected';
  el('network-redis-state').dataset.paused=String(mode==='auto-paused'||mode==='manual-paused');
  el('network-next-reserve').textContent=m?.nextWake>Date.now()?'Next Redis check in '+Math.ceil((m.nextWake-Date.now())/1000)+' s':'No scheduled Redis check';
@@ -74,6 +74,8 @@ function drawMesh(connections){
  const routes=m?[...m.routes.values()].filter(r=>r.expiresAt>Date.now()&&!connections.some(c=>c.fingerprint===r.member.fingerprint)):[];
  el('network-routes').textContent=routes.length+' available introductions';
  const act=el('discovery-activity'),events=m?.activity||[];renderRows(act,events.map(e=>[new Date(e.at).toLocaleTimeString(),e.text]),'No discovery decisions yet');
+ const recover=m?[...m.failures].map(([fp,v])=>[m.children.get(fp)?.member.id||m.members.get(fp)?.id||fp.slice(0,12),v.error+' · attempt '+v.attempt+' · '+(v.retryAt>Date.now()?'cooldown '+Math.ceil((v.retryAt-Date.now())/1000)+' s':'retry eligible')]):[];
+ renderRows(el('connection-recovery'),recover,'No unresolved connection failures');
  const svg=el('mesh-map'),signature=JSON.stringify([connections.map(c=>[c.fingerprint,c.id]),routes.map(r=>[r.member.fingerprint,r.member.id])]);
  if(svg.dataset.signature===signature)return;svg.dataset.signature=signature;svg.replaceChildren();
  const node=(name,attrs,text)=>{const x=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(attrs))x.setAttribute(k,String(v));if(text)x.textContent=text;svg.append(x);return x;};
@@ -233,19 +235,19 @@ function renderPerformance(){
  set('perf-api-bytes',fmt(t.apiSent+t.apiReceived));set('perf-api-bytes-recent',fmt(r.apiSent+r.apiReceived)+' / last 5 min');
  set('perf-cache',n(t.scriptHits)+' / '+n(t.scriptMisses));
  set('perf-skips',n((discovery?.reusedHandshakes||0)+(discovery?.skippedConversations||0)+(discovery?.skippedOffers||0))+' avoided operations');
- set('perf-elapsed','Session: '+Math.floor(elapsedMs/1000)+' s · '+n(t.errors)+' failed API requests');
+ set('perf-elapsed','Session: '+Math.floor(elapsedMs/1000)+' s · '+n(t.errors)+' failed API requests'+(multi()?' · '+discovery.failures.size+' unresolved connection failures':''));
  set('perf-incomplete',t.unknown?n(t.unknown)+' incomplete measurements':'All returned measurements accounted for');
  const p=direct()?discovery.stats:null;
  el('multi-performance').hidden=!multi();el('manual-discovery-controls').hidden=!multi();
  if(multi()){
   const d=endpoints.find(([key])=>key==='p2p-discovery')?.[1];
-  set('perf-links',String(discovery.connections.length));set('perf-budget',discovery.capacity+' simultaneous connection budget');
+  set('perf-links',String(discovery.connections.length));set('perf-budget',discovery.capacity+' simultaneous connection budget · '+discovery.expected+' available target · '+discovery.pending+' pending');
   set('perf-dialogue',n(p.dialogue)+' / '+n(p.reflections));set('perf-relays',n(p.relays)+' relay frames');
   set('perf-avoided',n(p.avoided||0));set('perf-inventory',n(p.inventories||0));set('perf-introductions',n(p.introductions||0)+' / '+n(p.meshSignals||0));set('perf-accepted-relays',n(p.relayAccepted||0)+' accepted propagation receipts');
   set('perf-directory',n(d?.redisRequests||0));set('perf-directory-bytes',fmt((d?.redisSent||0)+(d?.redisReceived||0)));
   el('toggle-discovery').textContent=discovery.discoveryEnabled?'Pause discovery for benchmark':'Resume discovery';
   el('toggle-discovery').disabled=!discovery.context;
-  set('discovery-note',discovery.scanning?'Discovery request in progress':discovery.discoveryMode==='auto-paused'?'Redis Discovery auto-paused · P2P active':discovery.discoveryEnabled?'Discovery active · separate Redis cost':'Discovery manually paused · existing channels remain active');set('manual-discovery-state',el('discovery-note').textContent);
+  set('discovery-note',discovery.scanning?'Discovery request in progress':discovery.discoveryMode==='auto-paused'?'Redis Discovery auto-paused · P2P active':discovery.discoveryEnabled?(discovery.discoveryMode==='recovering'?'Recovering unresolved peer links · batched mailbox polling':'Discovery active · batched mailbox polling'):'Discovery manually paused · existing channels remain active');set('manual-discovery-state',el('discovery-note').textContent);
   const host=el('perf-peer-links');host.replaceChildren();for(const link of discovery.links){const row=document.createElement('tr');for(const value of [link.id,link.mode+(link.error?' · '+link.error:''),link.path+' · '+link.via,n(link.stats.sent)+' / '+n(link.stats.received),fmt(link.stats.sentBytes+link.stats.receivedBytes)]){const c=document.createElement('td');c.textContent=value;row.append(c);}host.append(row);}
  }
  el('p2p-performance').hidden=!p;

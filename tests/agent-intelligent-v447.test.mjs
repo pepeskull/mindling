@@ -38,7 +38,7 @@ test('automatic discovery quiet phase preserves direct sessions, and isolated ag
  assert.equal(discoveryPlan({connected:0,failed:9}).delay,120000);
  assert.equal(discoveryPlan({connected:2,pending:1,scans:9,elapsed:100000}).mode,'bootstrap');
  assert.equal(discoveryPlan({connected:2,scans:1,quiet:2}).mode,'bootstrap');
- assert.deepEqual(discoveryPlan({connected:3,scans:4,quiet:2,elapsed:30000}),{mode:'auto-paused',delay:RESERVE_SCAN_MS});
+ assert.deepEqual(discoveryPlan({connected:3,scans:4,quiet:2,elapsed:60000}),{mode:'auto-paused',delay:RESERVE_SCAN_MS});
  assert.equal(discoveryPlan({connected:3,scans:3,quiet:0,elapsed:100000}).mode,'auto-paused');
  assert.equal(discoveryPlan({connected:0,scans:4,quiet:2}).mode,'bootstrap');
  assert.equal(discoveryPlan({connected:3,manual:true}).delay,Infinity);
@@ -96,9 +96,9 @@ test('signed P2P introductions and routed offer/answer use no Redis, reject repl
   assert.equal(apiCalls,0);assert.equal(managers[1].connections.length,2);
   assert.ok(managers[0].connections.length>=1&&managers[2].connections.length>=1);
   const old=source.children.get(members[1].fingerprint).agent;
-  source.scans=3;source.quiet=2;child.agent.mode='failed';source.schedule(source.generation);
-  assert.equal(source.discoveryMode,'auto-paused');assert.equal(source.children.get(members[1].fingerprint).agent,old);
-  assert.ok(source.nextWake-Date.now()>=299000);
+  source.scans=3;source.quiet=2;source.startedAt=Date.now()-60000;child.agent.mode='failed';source.schedule(source.generation);
+  assert.equal(source.discoveryMode,'recovering');assert.equal(source.children.get(members[1].fingerprint).agent,old);
+  assert.ok(source.nextWake-Date.now()<=30000);
  }finally{for(const m of managers)m.stop();}
 });
 test('inventory canonicalization and normalized content IDs avoid unnecessary proof transfers',async()=>{

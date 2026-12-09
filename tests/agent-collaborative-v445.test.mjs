@@ -50,7 +50,7 @@ test('multi-peer descriptors bind both identities and instances, and preserve ex
  const extras=Array.from({length:8},(_,i)=>({...members[1],fingerprint:(i+1).toString(16).padStart(96,'0'),session:sessionNonce()}));
  assert.equal(selectPeers([members[0],members[1],members[2],...extras],members[0].fingerprint,new Map(),9).length,9);
  let constructed=0,stopped=0,apiCalls=0;
- const manager=new AgentMultiPeer(a.db,()=>{},{room:community,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');},capacity:9,peerFactory:(_db,change,opts)=>{
+ const manager=new AgentMultiPeer(a.db,()=>{},{room:community,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');},capacity:9,automatic:false,peerFactory:(_db,change,opts)=>{
   constructed++;return {mode:'signaling',stats:{},peers:[],connections:[],conversations:new Map(),traffic:[],candidateType:'Unknown',establishedAt:0,
    active(){return this.mode==='p2p';},sync(){this.mode='p2p';this.connections=[{fingerprint:opts.expectedPeer}];change();},stop(){stopped++;this.mode='disconnected';},resume(){},resetCounters(){},async inspectPath(){}};
  }});
