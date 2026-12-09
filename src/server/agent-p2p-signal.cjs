@@ -3,6 +3,8 @@
 // establishment. All SDP is hybrid-signed and authenticated before storage.
 const {createHash,timingSafeEqual}=require('node:crypto');
 const hash=x=>createHash('sha256').update(x).digest('hex');
+const descriptor=m=>m&&Object.keys(m).sort().join(',')==='fingerprint,id,session'&&typeof m.fingerprint==='string'&&/^[a-f0-9]{96}$/.test(m.fingerprint)&&typeof m.id==='string'&&/^ML-(?:[A-F0-9]{4}-){2}[A-F0-9]{4}$/.test(m.id)&&typeof m.session==='string'&&/^[a-f0-9]{32}$/.test(m.session);
+const pairRoom=(room,a,b)=>'mp-'+createHash('sha384').update(JSON.stringify([room,...[a,b].sort((x,y)=>x.fingerprint.localeCompare(y.fingerprint)).map(m=>[m.fingerprint,m.session])])).digest('hex').slice(0,44);
 const SCRIPT=`
 local n=0
 local function call(...) n=n+1;return redis.call(...) end
@@ -32,7 +34,24 @@ local function run()
   call('HSET',KEYS[1],sender,wire)
   call('EXPIRE',KEYS[1],300)
   members[#members+1]=member
+  if ARGV[8]=='1' then
+   -- One mailbox drain per discovery cycle, never one read per pair.
+   local packets=call('HVALS',KEYS[3])
+   if #packets>0 then call('DEL',KEYS[3]) end
+   return {200,cjson.encode(members),cjson.encode(packets)}
+  end
   return {200,cjson.encode(members)}
+ elseif op=='mail-send' then
+  local field=ARGV[9]
+  local prior=call('HGET',KEYS[3],field)
+  local packet=cjson.decode(wire)
+  if prior then
+   local old=cjson.decode(prior)
+   if old.proof.payload.createdAt>=packet.proof.payload.createdAt then return {409} end
+  elseif call('HLEN',KEYS[3])>=32 then return {409} end
+  call('HSET',KEYS[3],field,wire)
+  call('EXPIRE',KEYS[3],120)
+  return {200}
  elseif op=='offer' then
   local current=call('HGET',KEYS[1],'session')
   if current then return {409} end
@@ -74,20 +93,31 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    if(Buffer.byteLength(raw)>70000)return fail(413,'SIGNAL_TOO_LARGE');
    let body;
    try{body=JSON.parse(raw);}catch{return fail(400,'INVALID_SIGNAL');}
-   const {room,op,session,wire}=body||{};
-   if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer','join'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
+   const {room,op,session,wire,source,target,mailbox}=body||{};
+   if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer','join','mail-send'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
    let p={sender:'',recipient:''};
    if(op==='offer'||op==='answer'||op==='join'){
     try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room,session,kind:op==='join'?'presence':op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
+   }
+   if(op==='mail-send'){
+    if(room.startsWith('mp-')||!descriptor(source)||!descriptor(target)||source.fingerprint===target.fingerprint||source.session!==session)return fail(400,'INVALID_MAIL_ROUTE');
+    const kind=wire?.payload?.kind;
+    if(!['offer','answer'].includes(kind)||(source.fingerprint<target.fingerprint)!==(kind==='offer'))return fail(400,'INVALID_MAIL_ROLE');
+    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room:pairRoom(room,source,target),kind,sender:source.fingerprint,recipient:target.fingerprint,now:clock()});if(p.mindlingId!==source.id)throw Error('Identity mismatch');}catch{return fail(400,'INVALID_SIGNATURE');}
    }
    const url=process.env.MINDLING_NETWORK_REDIS_REST_URL,redisToken=process.env.MINDLING_NETWORK_REDIS_REST_TOKEN;
    if(typeof url!=='string'||!url.startsWith('https://')||!redisToken)return fail(503,'SIGNAL_UNAVAILABLE');
    const prefix='mindling:{agent-sandbox-p2p-v1}:';
    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
-   const multi=op==='join'||room.startsWith('mp-');
+   const multi=op==='join'||op==='mail-send'||room.startsWith('mp-');
    if(op==='join'&&room.startsWith('mp-'))return fail(400,'INVALID_COMMUNITY');
    const member=op==='join'?{fingerprint:p.sender,id:p.mindlingId,session:p.session,createdAt:p.createdAt,expiresAt:p.expiresAt}:null;
-   const args=[2,prefix+hash(token+':'+(op==='join'?'directory:':'pair:')+room),prefix+'rate:'+(multi?'multi:':'legacy:')+hash(ip)+':'+Math.floor(clock()/60000),op,session||'',p.sender,p.recipient||'',member?JSON.stringify(member):wire?JSON.stringify(wire):'',multi?600:60,clock()];
+   const mailKey=(fingerprint,nonce)=>prefix+hash(token+':mailbox:'+room+':'+fingerprint+':'+nonce);
+   const mailEnabled=op==='join'&&mailbox===true;
+   const keys=[prefix+hash(token+':'+(op==='join'?'directory:':'pair:')+room),prefix+'rate:'+(multi?'multi:':'legacy:')+hash(ip)+':'+Math.floor(clock()/60000)];
+   if(mailEnabled||op==='mail-send')keys.push(op==='mail-send'?mailKey(target.fingerprint,target.session):mailKey(p.sender,session));
+   const packet=op==='mail-send'?{source,target,proof:wire}:null;
+   const args=[keys.length,...keys,op,session||'',p.sender,p.recipient||'',member?JSON.stringify(member):packet?JSON.stringify(packet):wire?JSON.stringify(wire):'',multi?600:60,clock(),mailEnabled?'1':'0',packet?wire.payload.kind+':'+source.fingerprint:''];
    async function command(parts){
     const text=JSON.stringify(parts);metrics.requests++;metrics.sentBytes+=Buffer.byteLength(text);
     try{
@@ -104,7 +134,13 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    if(result===null)result=await command(['EVAL',SCRIPT,...args]);
    if(!Array.isArray(result))return fail(503,'SIGNAL_UNAVAILABLE');
    if(result[0]!==200)return fail(result[0]===429?429:result[0]===409?409:400,'SIGNAL_CONFLICT');
-   return res.status(200).json(op==='join'?{members:result[1]?JSON.parse(result[1]):[]}:{wire:result[1]?JSON.parse(result[1]):null});
+   if(op==='join'){
+    const members=result[1]?JSON.parse(result[1]):[];
+    const rawPackets=mailEnabled&&result[2]?JSON.parse(result[2]):[];
+    const packets=Array.isArray(rawPackets)?rawPackets.map(x=>JSON.parse(x)):[];
+    return res.status(200).json(mailEnabled?{members,packets}:{members});
+   }
+   return res.status(200).json({wire:result[1]?JSON.parse(result[1]):null});
   }catch{return fail(503,'SIGNAL_UNAVAILABLE');}
  };
 }

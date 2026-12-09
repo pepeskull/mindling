@@ -1,6 +1,6 @@
 import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
 import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
-import {lifecycleLock} from '../identity/qdna-lifecycle.js';
+import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {canonicalNetworkHeader,networkSigningInput,parseNetworkHeader,assertNetworkCertificateScope} from './agent-network-protocol.js';
 import {DISCOVERY_PATHWAYS,MAX_PRESENCE_BYTES} from './agent-presence.js';
@@ -30,7 +30,7 @@ export async function signHandshake(identity,record,recipient,guard,now=Date.now
  await guard();return {header,profile,certificate:record.certificate,signatures:{classical,postQuantum}};
 }
 export async function makeHandshake(db,context,peer,isCurrent,scope='production'){
- return lifecycleLock(async()=>{
+ return networkLifecycleLock(db,async()=>{
   const guard=async()=>{if(!isCurrent()||peer.expiresAt<=Date.now())throw Error('Handshake context expired');await assertNetworkContext(db,context);if(!isCurrent())throw Error('Handshake context changed');};
   await guard();
   const [saved,{identity,record,marker}]=await Promise.all([db.get('gameplay','primary'),db.readQdna(context.id)]);

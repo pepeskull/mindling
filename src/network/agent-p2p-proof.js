@@ -4,7 +4,7 @@ import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
 import {base64url,decodeBytes,ECDSA_SHA256,P256,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
 import {assertNetworkCertificateScope} from './agent-network-protocol.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
-import {lifecycleLock} from '../identity/qdna-lifecycle.js';
+import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 export const ROOM=/^[a-zA-Z0-9_-]{1,48}$/;
 const HEX96=/^[a-f0-9]{96}$/,HEX32=/^[a-f0-9]{32}$/;
 export const SIGNAL_TTL=120000,LEASE_TTL=150000,DIRECTORY_TTL=300000;
@@ -23,7 +23,7 @@ function canonical(p,now){
  return utf8(DOMAIN+JSON.stringify(value));
 }
 export async function signP2P(db,context,{room,session,kind,recipient=null,sdp=''},active){
- return lifecycleLock(async()=>{
+ return networkLifecycleLock(db,async()=>{
   const guard=async()=>{if(!active())throw Error('P2P canceled');await assertNetworkContext(db,context);if(!active())throw Error('P2P canceled');};
   await guard();
   const {identity,record,marker}=await db.readQdna(context.id);

@@ -21,5 +21,5 @@ export async function openAgentSandbox(instance=null){
   };
   tx.oncomplete=()=>resolve();tx.onabort=()=>reject(Error(conflict?'Sandbox changed in another tab':'Sandbox write failed'));
  });
- return {read,compareSave,close:()=>db.close()};
+ return {name,read,compareSave,close:()=>db.close()};
 }

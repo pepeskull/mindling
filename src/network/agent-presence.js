@@ -1,6 +1,6 @@
 import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
 import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
-import {lifecycleLock} from '../identity/qdna-lifecycle.js';
+import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {canonicalNetworkHeader,networkSigningInput,parseNetworkHeader,assertNetworkCertificateScope} from './agent-network-protocol.js';
 
@@ -18,7 +18,7 @@ function canonicalProfile(profile){
 // Only the public certificate, coarse game categories and signed presence leave
 // the browser. No name, memory, wallet, life attributes or private key.
 export async function makePresence(db,context,isCurrent=()=>true,scope='production'){
-  return lifecycleLock(async()=>{
+  return networkLifecycleLock(db,async()=>{
     const guard=async()=>{if(!isCurrent())throw Error('Discovery context changed.');await assertNetworkContext(db,context);if(!isCurrent())throw Error('Discovery context changed.');};
     await guard();
     const [saved,{record,identity,marker}]=await Promise.all([db.get('gameplay','primary'),db.readQdna(context.id)]);

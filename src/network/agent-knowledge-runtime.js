@@ -4,7 +4,7 @@ import {verifyMemoryLedger,memorySnapshot} from '../identity/qdna-memory-seal.js
 import {utf8} from '../identity/qdna-crypto.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {assessKnowledge,receivedMemory,appendReceivedMemory,memoryTopicCompatible} from './agent-knowledge-policy.js';
-import {lifecycleLock} from '../identity/qdna-lifecycle.js';
+import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {originPathways} from '../pathways/pathways.js';
 
 const MAX_LOG=40,MAX_RECORDS=256;
@@ -80,7 +80,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
   if(!Array.isArray(data.messages)||data.messages.length>2)throw Error('Invalid exchange response');
   return data.messages;
  };
- const sign=(kind,profile)=>lifecycleLock(async()=>{
+ const sign=(kind,profile)=>networkLifecycleLock(db,async()=>{
   await guard();const {identity,record,marker}=await db.readQdna(context.id);
   if(record?.fingerprint!==context.fingerprint||marker?.fingerprint!==context.fingerprint)throw Error('Exchange identity changed');
   return signExchange({identity,record,recipient:peer.fingerprint,kind,profile,guard});
