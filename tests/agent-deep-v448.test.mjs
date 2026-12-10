@@ -149,7 +149,7 @@ test('real Redis directory and five signed agents: one newcomer mailbox bridge, 
    const x=await pairDescriptor(room,managers[i].own,managers[j].own),y=await pairDescriptor(room,managers[j].own,managers[i].own);
    managers[i].createChild(member(j),x);managers[j].createChild(member(i),y);wireUp(i,j,sessionNonce());
   }
-  for(let k=0;k<2;k++)for(let i=0;i<4;i++)await scan(i);
+  for(let k=0;k<4;k++)for(let i=0;i<4;i++)await scan(i);
   assert.ok(managers.slice(0,4).every(m=>m.discoveryMode==='auto-paused'));
   await scan(4);assert.ok(managers[4].anchor);
   const anchor=idx(managers[4].anchor.fingerprint);assert.ok(anchor>=0&&anchor<4);

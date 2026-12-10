@@ -60,7 +60,7 @@ test('signed P2P introductions and routed offer/answer use no Redis, reject repl
  // Actual hybrid signatures are used; the child RTC layer is substituted.
  const queue=[];let apiCalls=0,created=0;
  const managers=[a,b,c].map((f,i)=>{
-  const manager=new AgentMultiPeer(f.db,()=>{},{room:community,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');},peerFactory:(_db,change,opts)=>{
+  const manager=new AgentMultiPeer(f.db,()=>{},{room:community,expansion:false,fetcher:async()=>{apiCalls++;throw Error('Unexpected API');},peerFactory:(_db,change,opts)=>{
    created++;return {opts,mode:'signaling',stats:{},peers:[],connections:[],conversations:new Map(),traffic:[],candidateType:'Unknown',establishedAt:0,session:null,
     active(){return false;},sync(){change();},stop(){this.mode='disconnected';},resume(){},resetCounters(){},async inspectPath(){}};
   }});

@@ -85,6 +85,7 @@ export class AgentMultiPeer{
   if(!this.expansion||!this.context||!this.connections.length||this.pendingMailbox||this.connections.length>=this.expected)return false;
   const now=Date.now(),missing=[...this.members.values()].filter(m=>validMember(m,now)&&!this.children.get(m.fingerprint)?.agent.active());
   if(missing.some(m=>['mail','await-anchor'].includes(this.decision(m,now))))return false;
+  if([...this.routes.values()].some(r=>{const f=this.failures.get(r.member.fingerprint);return f?.session===r.member.session&&f.retryAt<=now&&!this.children.get(r.member.fingerprint)?.agent.active()&&!this.pending;}))return false;
   // Pure introductions use the live direct channels; no Redis poll while
   // the mesh is settling. A bounded timer restores the normal fallback.
   return this.pending>0||missing.length>0||[...this.routes.values()].some(r=>r.expiresAt>now&&!this.children.get(r.member.fingerprint)?.agent.active());
