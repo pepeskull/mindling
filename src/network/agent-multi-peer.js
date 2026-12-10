@@ -73,6 +73,7 @@ export class AgentMultiPeer{
  get peers(){const now=Date.now(),out=new Map([...this.members].filter(([,m])=>m.expiresAt>now).map(([fp,m])=>[fp,{...m,shared:['Gaming'],pathways:['Gaming']}]));
   for(const x of this.children.values())if(x.agent.active())for(const p of x.agent.peers)out.set(p.fingerprint,p);return [...out.values()];}
  get willing(){return [...new Set([...this.children.keys(),...this.members.keys()])];}
+ get knowledgeStatus(){return this.connections.length?'ready':'idle';}
  get conversations(){return new Map([...this.children.values()].flatMap(x=>[...x.agent.conversations]));}
  get traffic(){return [...this.children.values()].flatMap(x=>x.agent.traffic).filter(x=>x.until>Date.now()).slice(-96);}
  get stats(){return [...this.children.values()].reduce((s,x)=>add(s,x.agent.stats),{...this.archive});}

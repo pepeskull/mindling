@@ -29,6 +29,7 @@ import { QdnaView } from '../ui/qdna-view.js';
 import { EVENTS } from './events.js';
 import { localNetworkStatus } from '../network/agent-network-runtime.js';
 import { AgentDiscovery } from '../network/agent-discovery.js';
+import {pilotProfile,populatePilot,pilotToken,savePilotToken,authorizePilot,createPilotTransport} from '../network/production-pilot.js';
 import {bindKnowledgePanel} from '../ui/agent-knowledge-view.js';
 import {messageText} from '../network/agent-conversation.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
@@ -40,7 +41,8 @@ export class MindlingApp extends EvolutionPreview {
     this.db = new MindlingDatabase(); this.listeners = new AbortController();
     this.liveAgentNetwork = true;
     this.agentNetworkStatus = localNetworkStatus(null,null);
-    this.agentDiscovery = new AgentDiscovery(this.db,()=>this.renderDiscovery(),{onKnowledge:()=>{if(!this.disposed&&!this.external?.locked)void this.refreshState();}});
+    this.legacyDiscovery = new AgentDiscovery(this.db,()=>this.renderDiscovery(),{onKnowledge:()=>{if(!this.disposed&&!this.external?.locked)void this.refreshState();}});
+    this.agentDiscovery=this.legacyDiscovery;this.pilotAccess=pilotToken();
     this.timeline.network.configure(1,[]);
     this.paymentClient = new PaymentClient(this);
     // Keep cognition available internally without mounting a training interface.
@@ -130,8 +132,8 @@ export class MindlingApp extends EvolutionPreview {
       else if(e.version===2&&e.remaining-e.bonus<energyCapacityForStage(this.state.mind.stage)&&Date.now()>=e.updatedAt+ENERGY_INTERVAL&&!this.pendingMutations)this.refreshState();
     }},1000);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.agentDiscovery.stop();
-      else void this.refreshState();
+      if (document.hidden) { if(this.agentDiscovery===this.legacyDiscovery)this.agentDiscovery.stop(); }
+      else { this.agentDiscovery.resume?.();void this.refreshState(); }
     }, { signal: this.listeners.signal });
     window.addEventListener('online',()=>{this.syncAgentNetwork();void this.paymentClient.initializeWallet();},{signal:this.listeners.signal});
     window.addEventListener('offline',()=>this.syncAgentNetwork(),{signal:this.listeners.signal});
@@ -210,14 +212,16 @@ export class MindlingApp extends EvolutionPreview {
     this.hideNeuralLegacy();
     this.dashboard.hide();this.primaryViewChanged('onboarding');
     this.onboarding = new Onboarding(document.querySelector('#onboarding'), async draft => {
+      const profile=draft.pilotToken?pilotProfile(draft.name):null;
+      if(draft.pilotToken){if(!profile)throw Error('Choose mindling1, mindling2, mindling3 or mindling4 for the pilot.');await authorizePilot(draft.pilotToken);this.pilotAccess=draft.pilotToken;savePilotToken(this.pilotAccess);draft={...draft,name:profile.name,pathways:profile.pathways,traits:profile.traits};}
       await this.onboarding.birth(draft.name,{
         create:async()=>{
           const previousId = this.state.mind?.id ?? null;
           const identity=await createLocalIdentity();
-          const qdna = await prepareLocalQdna(identity, { originPathways: draft.pathways }, 'genesis');
+          const qdna = await prepareLocalQdna(identity, { originPathways: draft.pathways }, profile?'pilot':'genesis');
           await this.change(s => {
             if (this.disposed || (s.mind?.id ?? null) !== previousId) throw Error('The active Mindling changed during creation.');
-            return createGameplayMindling(s, draft, identity);
+            const next=createGameplayMindling(s,draft,identity);return profile?populatePilot(next,profile):next;
           }, { identity, qdna });
         }
       });
@@ -308,9 +312,21 @@ export class MindlingApp extends EvolutionPreview {
     // Wake only for changes to explicitly approved shareable versions, not XP or UI ticks.
     const approved=this.state?.mind?.networkSharing;
     const workKey=JSON.stringify((Array.isArray(approved)?approved:[]).map(x=>[x.memoryId,x.hash,x.topic]).sort());
-    this.agentDiscovery.sync(this.agentNetworkStatus.context,workKey);
+    const isPilot=this.state?.mind?.networkPilot===true;
+    if(isPilot&&this.pilotAccess){
+      if(!this.pilotDiscovery){this.legacyDiscovery.stop();this.pilotDiscovery=createPilotTransport(this.db,()=>this.renderDiscovery(),{token:this.pilotAccess,onKnowledge:()=>{if(!this.disposed&&!this.external?.locked)void this.refreshState();}});}
+      this.agentDiscovery=this.pilotDiscovery;
+    }else if(!isPilot&&this.agentDiscovery!==this.legacyDiscovery){this.agentDiscovery.stop();this.pilotDiscovery=null;this.agentDiscovery=this.legacyDiscovery;}
+    this.agentDiscovery.sync(isPilot&&!this.pilotAccess?null:this.agentNetworkStatus.context,workKey);
+    if(isPilot)this.renderPilotAccess();
     this.refreshNetwork();
     this.renderDiscovery();
+  }
+
+  renderPilotAccess(){
+    const panel=document.querySelector('[data-agent-discovery]');if(!panel)return;
+    let host=panel.querySelector('[data-pilot-access]');if(!host){host=document.createElement('div');host.dataset.pilotAccess='';const label=document.createElement('p');label.textContent='Production pilot · isolated test identities · preloaded synthetic knowledge';const form=document.createElement('form');const input=document.createElement('input');input.type='password';input.placeholder='Pilot access token';input.setAttribute('aria-label','Pilot access token');input.autocomplete='off';const button=document.createElement('button');button.type='submit';button.textContent='Authorize pilot';const status=document.createElement('small');form.append(input,button,status);host.append(label,form);panel.prepend(host);form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await authorizePilot(input.value);this.pilotAccess=input.value;savePilotToken(this.pilotAccess);input.value='';this.pilotDiscovery?.stop();this.pilotDiscovery=null;this.syncAgentNetwork();}catch{status.textContent='Pilot authorization failed.';}finally{button.disabled=false;}},{signal:this.listeners.signal});}
+    host.querySelector('form').hidden=Boolean(this.pilotAccess)&&this.agentDiscovery.state!=='unavailable';
   }
 
   renderDiscovery() {
@@ -318,6 +334,8 @@ export class MindlingApp extends EvolutionPreview {
     if(!panel)return;
     const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
     panel.hidden=!active;
+    const pilot=this.state?.mind?.networkPilot===true;const pilotPanel=panel.querySelector('[data-pilot-access]');if(pilotPanel)pilotPanel.hidden=!pilot;
+    if(pilot&&active)this.renderPilotAccess();
     this.renderConversations();
     this.knowledgePanel?.render();
     const status=document.querySelector('.social-status em');
@@ -328,14 +346,14 @@ export class MindlingApp extends EvolutionPreview {
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
-    const message=discovery.state==='unavailable'?'Discovery unavailable · retrying automatically':connected.length?'Mutual Q-DNA handshake verified':peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
+    const message=pilot&&!this.pilotAccess?'Authorize production pilot to discover peers':discovery.state==='unavailable'?(discovery.error||'Discovery unavailable · retrying automatically'):connected.length?(pilot?'Authenticated P2P · Redis '+(discovery.discoveryMode||'active'):'Mutual Q-DNA handshake verified'):peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
     if(count.textContent!==String(peers.length))count.textContent=String(peers.length);
     if(notice.textContent!==message)notice.textContent=message;
     const list=panel.querySelector('[data-discovery-peers]');
     const key=JSON.stringify(peers.map(p=>[p.fingerprint,p.shared,p.pathways,linked.has(p.fingerprint),discovery.willing.includes(p.fingerprint)]));
     if(this.discoveryRenderKey!==key){this.discoveryRenderKey=key;list.replaceChildren(...peers.map(p=>{
       const row=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
-      icon.className='agent-discovery-imprint';icon.setAttribute('aria-hidden','true');name.textContent=p.id;meta.textContent=p.shared.length?'Shared pathways · '+p.shared.join(' · '):p.pathways.join(' · ')||'Agent Mind';
+      icon.className='agent-discovery-imprint';icon.setAttribute('aria-hidden','true');name.textContent=p.id;meta.textContent=p.shared?.length?'Shared pathways · '+p.shared.join(' · '):(p.pathways||[]).join(' · ')||'Agent Mind';
       const state=document.createElement('small');state.className='agent-handshake-state';state.textContent=linked.has(p.fingerprint)?'Connected · mutual consent':discovery.willing.includes(p.fingerprint)?'Handshake pending':'Not selected';if(linked.has(p.fingerprint))row.dataset.connected='true';
       copy.append(name,meta,state);row.append(icon,copy);return row;
     }));}
@@ -376,7 +394,7 @@ export class MindlingApp extends EvolutionPreview {
   destroy() {
     if (this.disposed) return;
     stopLearning(this);
-    this.agentDiscovery.stop();
+    this.agentDiscovery.stop();if(this.agentDiscovery!==this.legacyDiscovery)this.legacyDiscovery.stop();
     clearInterval(this.lifeTimer);clearInterval(this.energyTimer); this.listeners.abort(); this.stabilityRow?.remove();
     this.cognition.destroy();this.onboarding?.hide(); this.db.close(); document.querySelector('#app')?.classList.remove('gameplay-mode');
     super.destroy();

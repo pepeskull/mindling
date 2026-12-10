@@ -49,6 +49,7 @@ export function bindKnowledgePanel(app,signal){
   root.hidden=!context||mind?.id!==context.id;
   if(identity!==context?.id){identity=context?.id;reset();}
   if(root.hidden)return;
+  if(mind.networkPilot===true){load.hidden=true;select.hidden=true;toggle.hidden=true;preview.hidden=true;status.textContent='Pilot: only the preloaded synthetic fixture memories are automatically shareable.';}else{load.hidden=false;select.hidden=false;toggle.hidden=false;preview.hidden=false;}
   const state=app.agentDiscovery.knowledgeStatus;
   q('[data-knowledge-status]').textContent=state==='unavailable'?'Exchange unavailable · retrying automatically':state==='exchanging'?'Evaluating knowledge…':state==='ready'?'Autonomous exchange active':'Waiting for a completed conversation.';
   renderKnowledgeHistory(q('[data-knowledge-history]'),mind.networkExchangeHistory);
