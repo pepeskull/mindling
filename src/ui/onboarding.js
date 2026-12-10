@@ -54,7 +54,7 @@ export class Onboarding {
   #name() { return `<p class="onboarding-step">03 / Identity</p><h1 id="onboarding-title">What will you call it?</h1><label class="name-label" for="mindling-name">Mindling name</label><input class="name-input" id="mindling-name" maxlength="24" required autocomplete="off" value="${this.#escape(this.#draft.name)}" placeholder="Enter a name"><p class="name-note"><span data-name-count>${this.#draft.name.length}</span> / 24</p>${this.#actions(!this.#draft.name.trim())}`; }
   #review() {
     const profile = DIMENSIONS.map(([key, title, low, high]) => `<li><span>${title}</span><strong>${this.#dimensionLabel(this.#draft.dimensions[key], low, high)}</strong></li>`).join("");
-    return `<p class="onboarding-step">04 / Review</p><h1 id="onboarding-title">Ready to awaken ${this.#escape(this.#draft.name)}.</h1><dl class="review"><div><dt>Name</dt><dd>${this.#escape(this.#draft.name)}</dd></div><div><dt>Pathways</dt><dd>${this.#draft.pathways.join(" · ")}</dd></div></dl><ul class="profile-list">${profile}</ul><p class="creation-error" role="alert"></p><div class="onboarding-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-create>Create Mindling</button></div>`;
+    return `<p class="onboarding-step">04 / Review</p><h1 id="onboarding-title">Ready to awaken ${this.#escape(this.#draft.name)}.</h1><dl class="review"><div><dt>Name</dt><dd>${this.#escape(this.#draft.name)}</dd></div><div><dt>Pathways</dt><dd>${this.#draft.pathways.join(" · ")}</dd></div></dl><ul class="profile-list">${profile}</ul>${new URL(location.href).searchParams.get('network-pilot')==='1'?'<div class="review"><p>Production pilot · choose mindling1–mindling4. Preloaded Stage 7 and synthetic sealed memories; isolated network.</p><label for="pilot-token">Pilot access token</label><input id="pilot-token" class="name-input" type="password" autocomplete="off" placeholder="Pilot access token"></div>':''}<p class="creation-error" role="alert"></p><div class="onboarding-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-create>Create Mindling</button></div>`;
   }
   #actions(disabled) { return `<div class="onboarding-actions"><button type="button" data-back>Back</button><button type="button" class="primary" data-next ${disabled ? "disabled" : ""}>Continue</button></div>`; }
   #escape(value) { const node = document.createElement("span"); node.textContent = value; return node.innerHTML; }
@@ -86,8 +86,8 @@ export class Onboarding {
   async #create() {
     if (this.#busy) return; this.#busy = true;
     const button = this.#host.querySelector("[data-create]"); button.disabled = true; button.textContent = "Creating identity…";
-    try { await this.#onCreate({ ...this.#draft, traits: deriveInitialTraits(this.#draft.dimensions), name: this.#draft.name.trim() }); }
-    catch { this.#busy=false;this.#render();this.#host.querySelector(".creation-error").textContent="Creation could not be completed locally. Please try again."; }
+    try { const pilotInput=this.#host.querySelector('#pilot-token');if(pilotInput&&!pilotInput.value.trim())throw Error('Enter the production pilot access token.');await this.#onCreate({ ...this.#draft, ...(pilotInput?{pilotToken:pilotInput.value}:{}), traits: deriveInitialTraits(this.#draft.dimensions), name: this.#draft.name.trim() }); }
+    catch(error) { this.#busy=false;this.#render();this.#host.querySelector(".creation-error").textContent=new URL(location.href).searchParams.get('network-pilot')==='1'?(error?.message||'Pilot creation failed.'):'Creation could not be completed locally. Please try again.'; }
   }
 
   async birth(name,{create=async()=>{}}={}) {

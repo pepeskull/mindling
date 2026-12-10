@@ -109,14 +109,17 @@ export class MindlingDatabase {
             next.revision = (initial.revision || 0) + 1;
             if (initial.mind && next.mind?.id !== initial.mind.id && initial.mind.life.lifeState !== 'DECEASED') throw Error('A living identity cannot be replaced.');
             if (next.mind && next.tombstones.some(item => item.id === next.mind.id) && next.mind.life.lifeState !== 'DECEASED') throw Error('A deceased identity cannot be revived.');
+            const pilotGenesis=Boolean(qdna&&identity&&next.mind?.networkPilot===true&&next.mind.id!==initial.mind?.id&&next.mind.stage===7&&next.mind.memories.length===24&&JSON.parse(qdna.certificate).manifest.activation==='pilot');
             const persist = (batch = [], development = null) => {
+            if(pilotGenesis&&(batch.length!==24||batch.some(s=>s.payload.classification!=='created')))throw Error('All pilot memories must be sealed atomically at birth');
             if(networkContext&&(networkContext.expiresAt!==undefined&&networkContext.expiresAt<=Date.now()||networkContext.isCurrent&&!networkContext.isCurrent()))throw Error('Agent exchange expired before commit.');
             if(development){
               try{assertLivingIdentity(initial,next.mind.id);assertLivingIdentity(next,next.mind.id);}catch{development=null;}
               if(development){tx.objectStore('qdnaDevelopmentSeals').add(development);tx.objectStore('meta').put({id:developmentHeadId(development.fingerprint),fingerprint:development.fingerprint,count:development.payload.sequence,hash:development.hash});}
             }
             if (batch.length) {
-              try { assertLivingIdentity(initial, next.mind.id); assertLivingIdentity(next, next.mind.id); } catch { batch = []; }
+              try { if(!pilotGenesis)assertLivingIdentity(initial, next.mind.id); assertLivingIdentity(next, next.mind.id); } catch { batch = []; }
+              if(pilotGenesis&&batch.length!==24)throw Error('Pilot genesis authorization expired');
               if (batch.length) {
                 const last = batch.at(-1);
                 for (const seal of batch) tx.objectStore('qdnaMemorySeals').add(seal);
@@ -164,12 +167,12 @@ export class MindlingDatabase {
             // Only the live, authoritative gameplay transaction may create new/revised seals.
             // Keep the transaction active during local WebCrypto; no network or other IDB transaction is awaited.
             const id = next.mind?.id;
-            const record = data.qdnaIdentity.find(item => item.id === id);
-            const marker = data.meta.find(item => item.id === qdnaMarker(id));
-            const signer = data.identity.find(item => item.id === 'mindling:' + id) ??
-              data.identity.find(item => item.id === 'local-identity' && item.mindlingId === id);
+            const record = pilotGenesis?qdna:data.qdnaIdentity.find(item => item.id === id);
+            const marker = pilotGenesis?{fingerprint:qdna.fingerprint}:data.meta.find(item => item.id === qdnaMarker(id));
+            const signer = pilotGenesis?identity:(data.identity.find(item => item.id === 'mindling:' + id) ??
+              data.identity.find(item => item.id === 'local-identity' && item.mindlingId === id));
             const safePersist = (batch,development=null) => { try { persist(batch,development); } catch (caught) { error = caught; tx.abort(); } };
-            if (!saved || !id || initial.mind?.id !== id || initial.mind.life.lifeState !== 'ALIVE' ||
+            if ((!pilotGenesis&&(!saved || !id || initial.mind?.id !== id || initial.mind.life.lifeState !== 'ALIVE')) ||
                 next.mind.life.lifeState !== 'ALIVE' || typeof globalThis.navigator?.locks?.request !== 'function' ||
                 !record || record.version !== 1 || marker?.fingerprint !== record.fingerprint || signer?.mindlingId !== id) { persist(); return; }
             const head = data.meta.find(item => item.id === memoryHeadId(record.fingerprint));
@@ -179,9 +182,9 @@ export class MindlingDatabase {
             read.onsuccess = developmentRead.onsuccess = () => {
               if(read.readyState!=='done'||developmentRead.readyState!=='done')return;
               let plan=[],before,after,wantsDevelopment=false;
-              try { plan = planMemorySeals(initial.mind.memories, next.mind.memories, read.result, memorySnapshot); }catch{}
+              try { plan = planMemorySeals(pilotGenesis?[]:initial.mind.memories, next.mind.memories, read.result, memorySnapshot); }catch{}
               try{
-                before=observeDevelopment(initial.mind);after=observeDevelopment(next.mind);
+                before=observeDevelopment(pilotGenesis?next.mind:initial.mind);after=observeDevelopment(next.mind);
                 wantsDevelopment=!developmentHead||planDevelopment(before,after).length>0;
               }catch{}
               if (!plan.length&&!wantsDevelopment) { safePersist([]); return; }
@@ -189,7 +192,7 @@ export class MindlingDatabase {
               const deadline = Date.now() + 15000;
               const authorized = async () => {
                 if (cancelled || Date.now() >= deadline) throw Error('Memory seal preparation expired.');
-                assertLivingIdentity(initial, id);
+                if(!pilotGenesis)assertLivingIdentity(initial, id);
                 assertLivingIdentity(next, id);
               };
               const pulse = () => {

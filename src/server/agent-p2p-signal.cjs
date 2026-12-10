@@ -91,14 +91,14 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
   if(req.method!=='POST')return fail(405,'METHOD_NOT_ALLOWED');
   try{
    if(req.headers.origin&&new URL(req.headers.origin).host!==String(req.headers['x-forwarded-host']||req.headers.host))return fail(403,'ORIGIN_INVALID');
-   const token=process.env.MINDLING_NETWORK_DIAGNOSTICS_TOKEN,auth=req.headers.authorization;
+   const pilot=req.headers['x-mindling-network']==='production-pilot';
+   const token=pilot?(process.env.MINDLING_PRODUCTION_PILOT_TOKEN||process.env.MINDLING_NETWORK_DIAGNOSTICS_TOKEN):process.env.MINDLING_NETWORK_DIAGNOSTICS_TOKEN,auth=req.headers.authorization;
    if(typeof token!=='string'||token.length<10||typeof auth!=='string'||auth.length>1024||!auth.startsWith('Bearer ')||!timingSafeEqual(Buffer.from(hash(auth.slice(7)),'hex'),Buffer.from(hash(token),'hex')))return fail(401,'SANDBOX_AUTH_REQUIRED');
    const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body??null);
    if(Buffer.byteLength(raw)>70000)return fail(413,'SIGNAL_TOO_LARGE');
    let body;
    try{body=JSON.parse(raw);}catch{return fail(400,'INVALID_SIGNAL');}
    const {room,op,session,wire,source,target,mailbox}=body||{};
-   const pilot=req.headers['x-mindling-network']==='production-pilot';
    const scope=pilot?'pilot':'sandbox';
    if(pilot&&op==='pilot-check')return res.status(200).json({authorized:true});
    if(pilot&&(room!=='production-pilot-v449'||!['join','mail-send'].includes(op)||op==='join'&&mailbox!==true))return fail(400,'INVALID_PILOT_COMMUNITY');
