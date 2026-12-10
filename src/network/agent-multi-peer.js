@@ -167,7 +167,9 @@ export class AgentMultiPeer{
     if(current&&current.session!==x.member.session||x.retryAt<=now){this.children.delete(fp);add(this.archive,x.agent.stats);x.agent.stop();}
    }
   }
-  for(const m of selectPeers([...this.members.values()],self.fingerprint,this.children,this.capacity)){
+  const candidates=this.expansion?selectPeers([...this.members.values()],self.fingerprint,this.children,64+this.children.size).sort((a,b)=>Number(sameAnchor(this.anchor,b)||false)-Number(sameAnchor(this.anchor,a)||false)||Number(this.decision(b)==='mesh')-Number(this.decision(a)==='mesh')||a.fingerprint.localeCompare(b.fingerprint)):selectPeers([...this.members.values()],self.fingerprint,this.children,this.capacity);
+  for(const m of candidates){
+   if(this.children.size>=this.capacity)break;
    if(!this.current(g)||!this.discoveryEnabled)return;
    const descriptor=await pairDescriptor(this.room,self,m);
    if(!this.current(g)||!this.discoveryEnabled)return;

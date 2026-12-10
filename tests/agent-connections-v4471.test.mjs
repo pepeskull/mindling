@@ -47,7 +47,7 @@ test('real Redis mailbox, four independently signed agents, all six simulated li
   return {db,context};
  }));
  const managers=fixtures.map((f,i)=>{
-  const m=new AgentMultiPeer(f.db,()=>{},{room,capacity:9,fetcher:async(_url,opts)=>{const a=await call(JSON.parse(opts.body));return new Response(JSON.stringify(a.data),{status:a.status});},peerFactory:(_db,change,opts)=>{
+  const m=new AgentMultiPeer(f.db,()=>{},{room,capacity:9,expansion:false,fetcher:async(_url,opts)=>{const a=await call(JSON.parse(opts.body));return new Response(JSON.stringify(a.data),{status:a.status});},peerFactory:(_db,change,opts)=>{
    const l={opts,role:opts.role,mode:'signaling',stats:{},peers:[],connections:[],conversations:new Map(),traffic:[],candidateType:'Unknown',establishedAt:0,session:null,active(){return this.mode==='p2p';},sync(){change();},stop(){this.mode='disconnected';},resume(){},resetCounters(){},async inspectPath(){},ready(){this.mode='p2p';this.establishedAt=Date.now();this.connections=[{fingerprint:opts.expectedPeer}];change();}};
    return l;
   }});
