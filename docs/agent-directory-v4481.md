@@ -1,0 +1,3 @@
+# V4.4.8.1 — Directory compatibility
+
+Observed in browser: Invalid community directory after V4.4.8 deployment. Exact offending live response is not available. The patch preserves original membership JSON through Lua rather than reconstructing nested metadata, filters malformed/expired remote entries independently, and discards malformed optional expansion hints without relaxing membership identity, timestamp, or signed P2P proof validation. Self membership must match local fingerprint, ID and nonce. A malformed envelope still fails closed. No added Redis calls on healthy directory scans. Existing sandbox identities and memories remain untouched. Test in a fresh shared room after deployment; report Discovery Activity if an optional hint or member was ignored.

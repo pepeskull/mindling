@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createSandboxAgent} from '../src/network/agent-sandbox-db.js';
-import {AgentMultiPeer,pairDescriptor} from '../src/network/agent-multi-peer.js';
+import {AgentMultiPeer,pairDescriptor,readDirectory} from '../src/network/agent-multi-peer.js';
 import {CollaborativeSession} from '../src/network/agent-collaborative-session.js';
 import {signP2P,verifyP2P,sessionNonce} from '../src/network/agent-p2p-proof.js';
 import {signExchange,verifyExchange} from '../src/network/agent-knowledge-exchange.js';
@@ -100,6 +100,19 @@ test('anchor policy is deterministic, bounded, and favors usable P2P routes',()=
  assert.equal(expansionDecision({own:a,connected:3,member:n,seenAt:now,now}),'mail');
  assert.equal(expansionDecision({own:n,connected:1,anchor:membership(a),anchorAt:now,member:b,seenAt:now,now,route:true}),'mesh');
  assert.equal(expansionDecision({own:n,connected:1,anchor:membership(a),anchorAt:now,member:b,seenAt:now,now:now+EXPANSION_GRACE+1}),'mail');
+});
+test('directory isolates expired rows and malformed optional hints without weakening member identity',()=>{
+ const now=Date.now(),member=(n,expansion)=>({fingerprint:String(n).padStart(96,'0'),id:'ML-0000-0000-'+String(n).padStart(4,'0'),session:String(n).padStart(32,'0'),createdAt:now,expiresAt:now+300000,expansion});
+ const own=member(1,{degree:0,slots:9,anchor:{}}),peer=member(2,{degree:3,slots:6,anchor:null}),bad=member(3,{degree:99,slots:0,anchor:null});
+ const stale={...member(4),createdAt:now-300001,expiresAt:now-1};
+ const invalid={...member(5),session:'invalid'};
+ const d=readDirectory({members:[own,peer,bad,stale,invalid,null]},own,now);
+ assert.equal(d.self.fingerprint,own.fingerprint);assert.equal(d.self.expansion,undefined);
+ assert.equal(d.members.size,2);assert.equal(d.members.get(peer.fingerprint).expansion.anchor,null);
+ assert.equal(d.members.get(bad.fingerprint).expansion,undefined);
+ assert.equal(d.rejected,3);assert.equal(d.ignoredHints,2);
+ assert.throws(()=>readDirectory({members:[{...own,session:'f'.repeat(32)},peer]},own,now),/membership missing/);
+ assert.throws(()=>readDirectory({members:{}},own,now),/directory shape/);
 });
 const port=process.env.MINDLING_TEST_REDIS_PORT;
 test('real Redis directory and five signed agents: one newcomer mailbox bridge, three P2P introductions', {skip:!port},async()=>{
