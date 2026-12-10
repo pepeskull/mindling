@@ -216,7 +216,7 @@ async function init(){
   el('seed').value=String(s.seed);el('instance-label').textContent=(instance?'Independent sandbox instance: '+instance:'Default sandbox instance')+' · Stored scenario '+s.seed;
   memoryView=new NeuralMemoryView(el('memory-view'),{onOpenMemorySeal:openSeal});memoryView.showSidebarTab(true);
   await draw();
-  el('start').disabled=false;el('reset').disabled=false;el('add-evidence').disabled=false;
+  el('start').disabled=false;el('reset').disabled=false;el('add-evidence').disabled=false;el('add-contrast').disabled=false;
   busy=false;render();
   try{
    brain=new BrainRenderer(el('brain'),null,{externallyScheduled:true});

@@ -33,6 +33,7 @@ export function relationOf(items){
 }
 export async function investigationKey(items,parent=null){return sha384('mindling-deep-v1\n'+JSON.stringify([order(items),parent]));}
 export async function deepTurn(items,parent=null,step=0){
+ if(!Array.isArray(items)||![2,3].includes(items.length)||items.some(e=>!valid(e)))throw Error('Invalid investigation evidence');
  const evidence=order(items),relation=relationOf(evidence);
  if(![2,3].includes(evidence.length)||evidence.some(e=>!valid(e))||new Set(evidence.map(e=>e.content)).size!==evidence.length||!relation||!Number.isInteger(step)||step<0||step>=DEEP_STAGES.length||(evidence.length===2?parent!==null:typeof parent!=='string'||!HEX96.test(parent)))throw Error('Invalid investigation evidence');
  const key=await investigationKey(evidence,parent);
@@ -42,7 +43,7 @@ export async function deepTurn(items,parent=null,step=0){
  return p;
 }
 export async function validateDeep(p){
- if(!p||p.version!==2||!Array.isArray(p.evidence)||!p.evidence.every(valid))throw Error('Invalid deep dialogue');
+ if(!p||p.version!==2||!Array.isArray(p.evidence)||![2,3].includes(p.evidence.length)||!p.evidence.every(valid))throw Error('Invalid deep dialogue');
  const canonical=await deepTurn(p.evidence,p.parent,p.step);
  if(JSON.stringify(p)!==JSON.stringify(canonical))throw Error('Noncanonical deep dialogue');
  return canonical;

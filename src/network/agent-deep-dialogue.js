@@ -3,7 +3,7 @@
 // are written by this module; a review is an explicitly unverified hypothesis.
 import {deepTurn,validateDeep,hasEvidence,verifyDiscussionEvidence,sharedEvidence,parentMatches,nextDeepQuestion,deepText,DEEP_LIMIT,DEEP_STAGES} from './agent-deep-reasoning.js';
 import {ownsQuestion} from './agent-collaborative-reasoning.js';
-const RETRY=30000,ABANDON=86400000;
+const RETRY=30000,ABANDON=86400000,NEW_INVESTIGATION_INTERVAL=45000;
 export class DeepDialogue{
  constructor(session){this.session=session;this.link=session.link;}
  async relationship(){return (await this.session.mind()).networkRelationships[this.link.peer.fingerprint];}
@@ -74,6 +74,7 @@ export class DeepDialogue{
   }
   // Ack was persisted before send; a reconnect can recover a lost ack via
   // duplicate review. Completed threads never create new canonical claims.
+  if(Object.values(threads).some(t=>now-t.at<NEW_INVESTIGATION_INTERVAL))return;
   const p=await nextDeepQuestion(mind,l.peer.fingerprint,l.context.fingerprint,r,l.inventory?.remote);
   if(p)await this.send(p);
  }
