@@ -27,8 +27,8 @@ export function approvedKnowledgeProofs(mind,ledger,topic,scope='production'){
  const approvals=list(mind.networkSharing);
  return eligibleMemoryProofs(memories,ledger).filter(p=>{
   const memory=memories.find(m=>m.id===p.id);
-  return utf8(p.seal.snapshot).length<=24000&&(scope==='sandbox'?
-    memory.networkShareable===true&&memory.networkTopic===topic:
+  return utf8(p.seal.snapshot).length<=24000&&(scope==='sandbox'||scope==='pilot'?
+    memory.networkShareable===true&&memory.networkTopic===topic&&(scope==='sandbox'||mind.networkPilot===true&&memory.source==='PILOT_FIXTURE'):
     approvals.some(a=>a.memoryId===p.id&&a.hash===p.hash&&a.topic===topic));
  });
 }
@@ -59,7 +59,7 @@ export function changeKnowledgeSharing(state,context,option,allow){
  return state;
 }
 export async function runKnowledgeExchange({db,context,connection,peer,topic,scope,fetcher,signal,active,onEvent=()=>{},transport=null}){
- if(transport&&scope!=='sandbox')throw Error('Direct transport is sandbox-only');
+ if(transport&&!['sandbox','pilot','production'].includes(scope))throw Error('Invalid direct transport scope');
  const guard=async()=>{if(!active()||signal.aborted||connection.expiresAt<=Date.now()||peer.expiresAt<=Date.now()||peer.fingerprint!==connection.fingerprint)throw Error('Exchange disconnected');await assertNetworkContext(db,context);if(!active()||signal.aborted)throw Error('Exchange canceled');};
  const read=async()=>{await guard();const {state}=await db.get('gameplay','primary');if(state.mind.id!==context.id)throw Error('Identity changed');return state;};
  const write=async(fn,requireExchangeSeal=null)=>{
@@ -107,7 +107,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
     await write(s=>{
      if(!list(s.mind.networkPending).some(x=>same(x,peer.fingerprint,p.proofHash)&&x.offerId===p.offerId))throw Error('Receipt already applied');
      s.mind.networkPending=list(s.mind.networkPending).filter(x=>x.offerId!==p.offerId);
-     s.mind.networkSent=limitRecords([...list(s.mind.networkSent).filter(x=>!same(x,peer.fingerprint,p.proofHash)),{peer:peer.fingerprint,hash:p.proofHash,offerId:p.offerId,decision:p.decision,retryAt:Date.now()+600000,...(scope==='sandbox'?{content:pending.content}:{})}],scope);
+     s.mind.networkSent=limitRecords([...list(s.mind.networkSent).filter(x=>!same(x,peer.fingerprint,p.proofHash)),{peer:peer.fingerprint,hash:p.proofHash,offerId:p.offerId,decision:p.decision,retryAt:Date.now()+600000,...(['sandbox','pilot'].includes(scope)?{content:pending.content}:{})}],scope);
      history(s.mind,event);return s;
     });emit(event);continue;
    }
@@ -134,7 +134,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
     }
     if(!prior&&decision!=='accepted'){
      const saved=await write(s=>{
-      if(!decisionFor(s.mind,message)){remember(s,decision);if(decision==='deferred'&&scope==='sandbox'&&transport?.reviewDeferred===true)retainReviewEvidence(s.mind,message,wire);}return s;
+      if(!decisionFor(s.mind,message)){remember(s,decision);if(decision==='deferred'&&['sandbox','pilot'].includes(scope)&&transport?.reviewDeferred===true)retainReviewEvidence(s.mind,message,wire);}return s;
      });
      decision=decisionFor(saved.mind,message)?.decision||decision;
     }

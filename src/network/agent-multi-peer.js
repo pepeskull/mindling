@@ -64,14 +64,15 @@ export function selectPeers(members,own,existing,capacity,now=Date.now()){
  return candidates.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint)).slice(0,Math.max(0,capacity-existing.size));
 }
 export class AgentMultiPeer{
- constructor(db,onChange,{room,fetcher,capacity=9,automatic=true,expansion=automatic,peerFactory=(...args)=>new AgentP2P(...args),onKnowledge=()=>{}}={}){
+ constructor(db,onChange,{room,fetcher,scope='sandbox',capacity=9,automatic=true,expansion=automatic,peerFactory=(...args)=>new AgentP2P(...args),onKnowledge=()=>{}}={}){
   if(typeof room!=='string'||!ROOM.test(room)||room.startsWith('mp-')||!Number.isInteger(capacity)||capacity<1||capacity>16)throw Error('Invalid community or connection budget');
-  this.db=db;this.onChange=onChange;this.room=room;this.fetcher=fetcher;this.capacity=capacity;this.automatic=automatic;this.expansion=automatic&&expansion;this.peerFactory=peerFactory;this.onKnowledge=onKnowledge;
+  this.db=db;this.onChange=onChange;this.room=room;this.scope=scope;this.fetcher=fetcher;this.capacity=capacity;this.automatic=automatic;this.expansion=automatic&&expansion;this.peerFactory=peerFactory;this.onKnowledge=onKnowledge;
   this.children=new Map();this.members=new Map();this.archive=empty();this.generation=0;this.context=null;this.mode='disconnected';this.state='idle';this.error='';this.discoveryEnabled=true;this.nextWake=0;this.scanning=false;this.discoveryMode='bootstrap';this.manualPause=false;this.routes=new Map();this.meshSeen=new Map();this.activity=[];this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.failures=new Map();this.anchor=null;this.anchorAt=0;this.observedMembers=new Map();
  }
  get connections(){return [...this.children.values()].flatMap(x=>x.agent.active()?x.agent.connections:[]);}
- get peers(){const now=Date.now(),out=new Map([...this.members].filter(([,m])=>m.expiresAt>now).map(([fp,m])=>[fp,{...m,shared:['Gaming']}]));
+ get peers(){const now=Date.now(),out=new Map([...this.members].filter(([,m])=>m.expiresAt>now).map(([fp,m])=>[fp,{...m,shared:['Gaming'],pathways:['Gaming']}]));
   for(const x of this.children.values())if(x.agent.active())for(const p of x.agent.peers)out.set(p.fingerprint,p);return [...out.values()];}
+ get willing(){return [...new Set([...this.children.keys(),...this.members.keys()])];}
  get conversations(){return new Map([...this.children.values()].flatMap(x=>[...x.agent.conversations]));}
  get traffic(){return [...this.children.values()].flatMap(x=>x.agent.traffic).filter(x=>x.until>Date.now()).slice(-96);}
  get stats(){return [...this.children.values()].reduce((s,x)=>add(s,x.agent.stats),{...this.archive});}
@@ -160,7 +161,7 @@ export class AgentMultiPeer{
   try{
    await assertNetworkContext(this.db,this.context);
    const sdp=this.expansion?JSON.stringify({degree:this.connections.length,slots:Math.max(0,this.capacity-this.children.size),anchor:this.anchor}):'';
-   const wire=await signP2P(this.db,this.context,{room:this.room,session:this.nonce,kind:'presence',sdp},()=>this.current(g));
+   const wire=await signP2P(this.db,this.context,{room:this.room,session:this.nonce,kind:'presence',sdp,scope:this.scope},()=>this.current(g));
    if(!this.current(g))return;
    const response=await this.fetcher('/api/mindling/p2p-signal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal:this.controller.signal,body:JSON.stringify({room:this.room,op:'join',session:this.nonce,wire,...(this.automatic?{mailbox:true}:{})})});
    if(!response.ok)throw Error('Community discovery failed ('+response.status+')');
@@ -224,7 +225,7 @@ export class AgentMultiPeer{
    const response=await this.fetcher('/api/mindling/p2p-signal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal,body:JSON.stringify({room:this.room,op:'mail-send',session:this.nonce,source:memberShape(this.own),target:memberShape(member),wire})});
    if(!response.ok)throw Error('Mailbox signaling unavailable ('+response.status+')');return null;
   }:null;
-  const agent=this.peerFactory(this.db,()=>this.update(),{...descriptor,fetcher:this.fetcher,collaborative:true,smart:this.automatic,signaler,onMesh:(type,wire,link,g)=>this.receiveMesh(type,wire,link,g),onKnowledge:this.onKnowledge});
+  const agent=this.peerFactory(this.db,()=>this.update(),{...descriptor,scope:this.scope,fetcher:this.fetcher,collaborative:true,smart:this.automatic,signaler,onMesh:(type,wire,link,g)=>this.receiveMesh(type,wire,link,g),onKnowledge:this.onKnowledge});
   box.agent=agent;this.children.set(member.fingerprint,box);agent.sync(this.context);return box;
  }
  async receiveMail(packet,g){
@@ -232,7 +233,7 @@ export class AgentMultiPeer{
   const {source,target,proof}=packet,kind=proof?.payload?.kind;
   if(source.fingerprint===target.fingerprint||!['offer','answer'].includes(kind))return;
   const desc=await pairDescriptor(this.room,source,target);if(desc.role!==(kind==='offer'?'offer':'answer'))return;
-  const p=await verifyP2P(proof,{room:desc.room,kind,sender:source.fingerprint,recipient:target.fingerprint});
+  const p=await verifyP2P(proof,{scope:this.scope,room:desc.room,kind,sender:source.fingerprint,recipient:target.fingerprint});
   if(!this.current(g)||p.mindlingId!==source.id)return;
   const known=this.members.get(source.fingerprint);if(known&&!sameMember(known,source))return;
   const replay='mail:'+kind+':'+p.room+':'+p.session+':'+p.sender;if(this.meshSeen.has(replay)||this.meshSeen.size>=512)return;
@@ -292,7 +293,7 @@ export class AgentMultiPeer{
   const g=this.generation;if(!this.current(g)||!this.automatic||!link.current(generation)||!link.active())return;
   const neighbor=this.children.get(link.peer.fingerprint);if(neighbor?.agent!==link)return;
   if(type==='mesh-intro'){
-   const p=await verifyP2P(wire,{room:link.room,session:link.session,kind:'mesh-intro',sender:link.peer.fingerprint,recipient:this.context.fingerprint});
+   const p=await verifyP2P(wire,{scope:this.scope,room:link.room,session:link.session,kind:'mesh-intro',sender:link.peer.fingerprint,recipient:this.context.fingerprint});
    const body=JSON.parse(p.sdp);
    if(!body||Object.keys(body).join(',')!=='community,self,neighbors'||body.community!==this.room||!validDescriptor(body.self)||!sameMember(body.self,neighbor.member)||!Array.isArray(body.neighbors)||body.neighbors.length>16||body.neighbors.some(m=>!validDescriptor(m)))throw Error('Invalid P2P introduction');
    if(!this.current(g)||!link.active()||p.createdAt<=(neighbor.introAt||0))return;neighbor.introAt=p.createdAt;link.stats.verified++;link.stats.introductions++;
@@ -312,7 +313,7 @@ export class AgentMultiPeer{
   if(!wire||Object.keys(wire).sort().join(',')!=='proof,source,target'||!validDescriptor(wire.source)||!validDescriptor(wire.target)||wire.source.fingerprint===wire.target.fingerprint)return;
   const {source,target,proof}=wire,descriptor=await pairDescriptor(this.room,source,target),kind=proof?.payload?.kind;
   if(!['offer','answer'].includes(kind)||descriptor.role!==(kind==='offer'?'offer':'answer'))return;
-  const p=await verifyP2P(proof,{room:descriptor.room,kind,sender:source.fingerprint,recipient:target.fingerprint});
+  const p=await verifyP2P(proof,{scope:this.scope,room:descriptor.room,kind,sender:source.fingerprint,recipient:target.fingerprint});
   if(!this.current(g)||!link.active()||p.mindlingId!==source.id)return;
   const replay=kind+':'+p.room+':'+p.session+':'+p.sender;if(this.meshSeen.has(replay)||this.meshSeen.size>=512)return;
   if(target.fingerprint!==this.context.fingerprint){

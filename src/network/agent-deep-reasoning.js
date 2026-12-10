@@ -48,13 +48,13 @@ export async function validateDeep(p){
  if(JSON.stringify(p)!==JSON.stringify(canonical))throw Error('Noncanonical deep dialogue');
  return canonical;
 }
-const current=m=>m&&!m.supersededBy&&m.intelligence?.current!==false&&(m.networkShareable===true||Boolean(m.exchangeOrigin));
-const exactCanonical=(mind,e)=>exactEvidence(mind,e)&&mind.memories.some(m=>current(m)&&m.concept===e.concept&&m.content===e.content);
+const current=(m,mind)=>m&&!m.supersededBy&&m.intelligence?.current!==false&&(mind?.networkPilot===true?(m.source==='PILOT_FIXTURE'&&m.networkShareable===true||m.exchangeOrigin?.scope==='pilot'):(m.networkShareable===true||Boolean(m.exchangeOrigin)));
+const exactCanonical=(mind,e)=>exactEvidence(mind,e)&&mind.memories.some(m=>current(m,mind)&&m.concept===e.concept&&m.content===e.content);
 export function hasEvidence(mind,p,peer){const review=peer?localReviewRows(mind,peer):[];return p.evidence.every(e=>exactCanonical(mind,e)||review.some(r=>r.concept===e.concept&&r.content===e.content));}
 export async function verifyDiscussionEvidence(mind,p,peer,own){if(!hasEvidence(mind,p,peer))return false;if(p.evidence.every(e=>exactCanonical(mind,e)))return true;const review=await verifiedReviewEvidence(mind,peer,own);return p.evidence.every(e=>exactCanonical(mind,e)||review.some(r=>r.concept===e.concept&&r.content===e.content));}
 export async function sharedEvidence(mind,peer,own,remoteIds){
  if(!remoteIds)return [];
- const shared=[];for(const m of [...mind.memories.filter(current),...await verifiedReviewEvidence(mind,peer,own)].slice(0,164)){
+ const shared=[];for(const m of [...mind.memories.filter(m=>current(m,mind)),...await verifiedReviewEvidence(mind,peer,own)].slice(0,164)){
   const e={concept:m.concept,content:m.content};if(!valid(e)||shared.some(n=>n.e.content===e.content))continue;const id=await contentId(e.content);if(remoteIds.has(id))shared.push({e,id,at:m.createdAt||0});
  }return shared;
 }

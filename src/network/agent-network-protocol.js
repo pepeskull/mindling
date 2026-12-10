@@ -26,8 +26,8 @@ export function canonicalNetworkHeader(header, now = Date.now()) {
   return JSON.stringify({version,kind,id,sender,recipient,createdAt,expiresAt,payloadDigest});
 }
 export function networkSigningInput(header, now, scope='production') {
-  if(!['production','sandbox'].includes(scope))throw Error('Invalid network scope');
-  return NETWORK_DOMAIN+(scope==='sandbox'?'-sandbox':'')+'\n'+canonicalNetworkHeader(header,now);
+  if(!['production','sandbox','pilot'].includes(scope))throw Error('Invalid network scope');
+  return NETWORK_DOMAIN+(scope==='production'?'':'-'+scope)+'\n'+canonicalNetworkHeader(header,now);
 }
 export function parseNetworkHeader(text, now) {
   if (typeof text!=='string'||text.length>1024) throw Error('Invalid network header size.');
@@ -39,5 +39,5 @@ export function parseNetworkHeader(text, now) {
 // A sandbox certificate is never a production network identity. Existing
 // genesis and migration fingerprints/signatures retain their original format.
 export function assertNetworkCertificateScope(manifest,scope='production'){
-  if(scope==='sandbox'?manifest?.activation!=='sandbox':scope!=='production'||!['genesis','migration'].includes(manifest?.activation))throw Error('Network certificate scope mismatch');
+  if(scope==='sandbox'||scope==='pilot'?manifest?.activation!==scope:scope!=='production'||!['genesis','migration'].includes(manifest?.activation))throw Error('Network certificate scope mismatch');
 }

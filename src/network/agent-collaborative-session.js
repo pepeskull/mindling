@@ -37,7 +37,7 @@ export class CollaborativeSession{
  }
  async receive(wire,generation){
   const l=this.link;if(!this.active(generation))return;await this.ensure();
-  const expected={room:l.room,session:l.session,sender:l.peer.fingerprint,recipient:l.context.fingerprint};
+  const expected={scope:l.scope||'sandbox',room:l.room,session:l.session,sender:l.peer.fingerprint,recipient:l.context.fingerprint};
   if(wire?.payload?.kind==='relay'){
    const v=await verifyRelay(wire,expected);if(!this.active(generation))return;
    const id='relay:'+v.original.id+':'+v.relay.sender;
@@ -73,7 +73,7 @@ export class CollaborativeSession{
  }
  async receivePropagation(type,wire,generation){
   const l=this.link;if(!this.active(generation))return;await this.ensure();
-  const expected={room:l.room,session:l.session,sender:l.peer.fingerprint,recipient:l.context.fingerprint};
+  const expected={scope:l.scope||'sandbox',room:l.room,session:l.session,sender:l.peer.fingerprint,recipient:l.context.fingerprint};
   if(type==='relay-receipt'){
    const verified=await verifyP2P(wire,{...expected,kind:'relay-receipt'}),p=JSON.parse(verified.sdp);
    if(!p||Object.keys(p).join(',')!=='prefix,rootHash,decision'||!['accepted','duplicate','deferred','rejected'].includes(p.decision)||!['prefix','rootHash'].every(k=>typeof p[k]==='string'&&/^[a-f0-9]{96}$/.test(p[k])))throw Error('Invalid propagation receipt');
@@ -106,7 +106,7 @@ export class CollaborativeSession{
   const l=this.link,now=Date.now();
   if(this.pendingPropagation){if(now-this.pendingPropagation.at<90000)return;this.pendingPropagation=null;}
   const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
-  const memories=mind.memories.filter(m=>m.exchangeOrigin?.scope==='sandbox'&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&!this.blockedPropagation.has(m.exchangeOrigin.proofHash));
+  const memories=mind.memories.filter(m=>m.exchangeOrigin?.scope===(l.scope||'sandbox')&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&!this.blockedPropagation.has(m.exchangeOrigin.proofHash));
   for(const memory of memories){
    const rootHash=memory.exchangeOrigin.proofHash,prior=r.relayed[rootHash];
    if(prior&&(typeof prior!=='object'||prior.decision!=='deferred'||prior.retryAt>now))continue;
@@ -134,7 +134,7 @@ export class CollaborativeSession{
   if(now-this.lastRelay<RELAY_INTERVAL)return;this.lastRelay=now;
   if(l.smart){await this.propagate(generation);return;}
   const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
-  const memory=mind.memories.find(m=>m.exchangeOrigin?.scope==='sandbox'&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&m.exchangeOrigin.sender!==l.peer.fingerprint&&!r.relayed[m.exchangeOrigin.proofHash]);
+  const memory=mind.memories.find(m=>m.exchangeOrigin?.scope===(l.scope||'sandbox')&&!m.exchangeRelay&&!m.supersededBy&&m.intelligence?.current!==false&&m.exchangeOrigin.sender!==l.peer.fingerprint&&!r.relayed[m.exchangeOrigin.proofHash]);
   if(!memory)return;
   const original=originalOffer(memory);if(!original)return;
   if(new TextEncoder().encode(JSON.stringify(original)).length>35000){await this.change((m,r)=>{r.relayed[memory.exchangeOrigin.proofHash]='too-large';});return;}

@@ -98,20 +98,25 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    let body;
    try{body=JSON.parse(raw);}catch{return fail(400,'INVALID_SIGNAL');}
    const {room,op,session,wire,source,target,mailbox}=body||{};
+   const pilot=req.headers['x-mindling-network']==='production-pilot';
+   const scope=pilot?'pilot':'sandbox';
+   if(pilot&&op==='pilot-check')return res.status(200).json({authorized:true});
+   if(pilot&&(room!=='production-pilot-v449'||!['join','mail-send'].includes(op)||op==='join'&&mailbox!==true))return fail(400,'INVALID_PILOT_COMMUNITY');
+   if(!pilot&&room==='production-pilot-v449')return fail(403,'PILOT_SCOPE_REQUIRED');
    if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer','join','mail-send'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
    let p={sender:'',recipient:''};
    if(op==='offer'||op==='answer'||op==='join'){
-    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room,session,kind:op==='join'?'presence':op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
+    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{scope,room,session,kind:op==='join'?'presence':op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
    }
    if(op==='mail-send'){
     if(room.startsWith('mp-')||!descriptor(source)||!descriptor(target)||source.fingerprint===target.fingerprint||source.session!==session)return fail(400,'INVALID_MAIL_ROUTE');
     const kind=wire?.payload?.kind;
     if(!['offer','answer'].includes(kind)||(source.fingerprint<target.fingerprint)!==(kind==='offer'))return fail(400,'INVALID_MAIL_ROLE');
-    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{room:pairRoom(room,source,target),kind,sender:source.fingerprint,recipient:target.fingerprint,now:clock()});if(p.mindlingId!==source.id)throw Error('Identity mismatch');}catch{return fail(400,'INVALID_SIGNATURE');}
+    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{scope,room:pairRoom(room,source,target),kind,sender:source.fingerprint,recipient:target.fingerprint,now:clock()});if(p.mindlingId!==source.id)throw Error('Identity mismatch');}catch{return fail(400,'INVALID_SIGNATURE');}
    }
    const url=process.env.MINDLING_NETWORK_REDIS_REST_URL,redisToken=process.env.MINDLING_NETWORK_REDIS_REST_TOKEN;
    if(typeof url!=='string'||!url.startsWith('https://')||!redisToken)return fail(503,'SIGNAL_UNAVAILABLE');
-   const prefix='mindling:{agent-sandbox-p2p-v1}:';
+   const prefix=pilot?'mindling:{agent-production-pilot-v449}:':'mindling:{agent-sandbox-p2p-v1}:';
    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
    const multi=op==='join'||op==='mail-send'||room.startsWith('mp-');
    if(op==='join'&&room.startsWith('mp-'))return fail(400,'INVALID_COMMUNITY');
