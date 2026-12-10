@@ -38,13 +38,13 @@ export class KnowledgeInventory{
   if(reviewKey!==this.reviewKey){this.review=await verifiedReviewEvidence(mind,l.peer.fingerprint,l.context.fingerprint);this.reviewKey=reviewKey;}
   // Review-only content IDs go only to the original sender; the record
   // never becomes a canonical memory or a propagation candidate.
-  const ids=[...new Set((await Promise.all([...mind.memories.filter(m=>!m.supersededBy&&m.intelligence?.current!==false),...this.review].map(m=>this.id(m)))).filter(Boolean))].sort().slice(0,MAX_IDS);
+  const ids=[...new Set((await Promise.all([...mind.memories.filter(m=>!m.supersededBy&&m.intelligence?.current!==false&&(l.scope!=='pilot'||m.source==='PILOT_FIXTURE'&&m.networkShareable===true||m.exchangeOrigin?.scope==='pilot')),...this.review].map(m=>this.id(m)))).filter(Boolean))].sort().slice(0,MAX_IDS);
   const payload=JSON.stringify({ids});if(payload===this.sent)return;
   const wire=await l.proof('inventory',l.peer.fingerprint,payload,this.generation);
   if(!this.active())return;l.send('inventory',wire);this.sent=payload;l.stats.inventories++;
  }
  async receive(wire){
-  const l=this.link,p=await verifyP2P(wire,{room:l.room,session:l.session,kind:'inventory',sender:l.peer.fingerprint,recipient:l.context.fingerprint});
+  const l=this.link,p=await verifyP2P(wire,{scope:l.scope||'sandbox',room:l.room,session:l.session,kind:'inventory',sender:l.peer.fingerprint,recipient:l.context.fingerprint});
   if(!this.active()||p.createdAt<=this.remoteAt)return;
   const ids=validateInventory(JSON.parse(p.sdp));this.remote=new Set(ids);this.remoteAt=p.createdAt;l.stats.verified++;l.stats.inventories++;l.onChange();
  }

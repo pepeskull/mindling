@@ -26,9 +26,9 @@ async function gather(pc,signal){
 }
 const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,deepTurns:0,deepReviews:0,deepFollowups:0,deepConflicts:0,errors:0});
 export class AgentP2P {
- constructor(db,onChange,{fetcher,role,room,expectedPeer=null,collaborative=false,smart=false,signaler=null,onMesh=()=>{},onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
+ constructor(db,onChange,{fetcher,role,room,scope='sandbox',expectedPeer=null,collaborative=false,smart=false,signaler=null,onMesh=()=>{},onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
   if(!['offer','answer'].includes(role)||typeof room!=='string'||!ROOM.test(room))throw Error('Choose a P2P role and valid room');
-  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.expectedPeer=expectedPeer;this.collaborative=collaborative;this.smart=smart;this.signaler=signaler;this.onMesh=onMesh;this.rtcFactory=rtcFactory;
+  this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.scope=scope;this.expectedPeer=expectedPeer;this.collaborative=collaborative;this.smart=smart;this.signaler=signaler;this.onMesh=onMesh;this.rtcFactory=rtcFactory;
   this.context=null;this.state='idle';this.mode='disconnected';this.connections=[];this.peers=[];this.conversations=new Map();this.traffic=[];this.stats=emptyStats();this.candidateType='Unknown';this.error='';this.generation=0;this.nextWake=0;this.establishedAt=0;this.chain=Promise.resolve();
  }
  resetCounters(){this.stats=emptyStats();this.inventory?.avoided.clear();}
@@ -71,7 +71,7 @@ export class AgentP2P {
   }
   throw Error('Signaling timed out; use a new shared room and reconnect both browsers');
  }
- proof(kind,recipient,sdp,generation){return signP2P(this.db,this.context,{room:this.room,session:this.session,kind,recipient,sdp},()=>this.current(generation));}
+ proof(kind,recipient,sdp,generation){return signP2P(this.db,this.context,{room:this.room,session:this.session,kind,recipient,sdp,scope:this.scope},()=>this.current(generation));}
  setPeer(proof){
   if(this.expectedPeer&&proof.sender!==this.expectedPeer)throw Error('Discovered peer identity mismatch');
   if(proof.sender===this.context.fingerprint)throw Error('Use two different sandbox identities');
@@ -89,13 +89,13 @@ export class AgentP2P {
    const sdp=await gather(pc,signal),wire=await this.proof('offer',this.expectedPeer,sdp,generation);
    await this.signal('offer',this.session,wire,generation);
    const answer=await this.waitFor('read-answer',this.session,generation);
-   const p=await verifyP2P(answer,{room:this.room,session:this.session,kind:'answer',sender:this.expectedPeer||undefined,recipient:this.context.fingerprint});
+   const p=await verifyP2P(answer,{scope:this.scope,room:this.room,session:this.session,kind:'answer',sender:this.expectedPeer||undefined,recipient:this.context.fingerprint});
    if(!this.current(generation))return;this.setPeer(p);
    await pc.setRemoteDescription({type:'answer',sdp:p.sdp});
   }else{
    pc.ondatachannel=e=>{if(this.current(generation))this.attach(e.channel,generation);else e.channel.close();};
    const offer=await this.waitFor('read-offer',null,generation);
-   const p=await verifyP2P(offer,{room:this.room,kind:'offer',sender:this.expectedPeer||undefined,recipient:this.expectedPeer?this.context.fingerprint:null});
+   const p=await verifyP2P(offer,{scope:this.scope,room:this.room,kind:'offer',sender:this.expectedPeer||undefined,recipient:this.expectedPeer?this.context.fingerprint:null});
    if(!this.current(generation))return;this.session=p.session;this.setPeer(p);
    await pc.setRemoteDescription({type:'offer',sdp:p.sdp});
    await pc.setLocalDescription(await pc.createAnswer());
@@ -151,7 +151,7 @@ export class AgentP2P {
   if(!frame||Object.keys(frame).sort().join(',')!=='type,wire')throw Error('Invalid direct frame');
   if(this.establishedAt&&!this.active())throw Error('Authenticated P2P lease expired; reconnect with a new room');
   if(frame.type==='auth'){
-   const p=await verifyP2P(frame.wire,{room:this.room,session:this.session,kind:'auth',sender:this.peer.fingerprint,recipient:this.context.fingerprint});
+   const p=await verifyP2P(frame.wire,{scope:this.scope,room:this.room,session:this.session,kind:'auth',sender:this.peer.fingerprint,recipient:this.context.fingerprint});
    if(!this.current(generation))return;
    if(p.createdAt<=this.remoteCreated)throw Error('Replayed direct authentication');
    this.remoteCreated=p.createdAt;this.remoteAuth=p.expiresAt;this.stats.verified++;this.stats.auth++;this.refreshLink();return;
@@ -174,7 +174,7 @@ export class AgentP2P {
   this.pruneTranscript();
   if(frame.type==='conversation'){
    if(this.transcript.length>=3)throw Error('Unexpected conversation turn');
-   const wires=[...this.transcript,frame.wire],messages=await verifyTranscript(wires,this.context.fingerprint,this.peer.fingerprint,TOPIC,Date.now(),'sandbox');
+   const wires=[...this.transcript,frame.wire],messages=await verifyTranscript(wires,this.context.fingerprint,this.peer.fingerprint,TOPIC,Date.now(),this.scope);
    const last=messages.at(-1);
    if(last.sender!==this.peer.fingerprint||this.seen.has(last.id))throw Error('Replayed or wrong conversation turn');
    if(!this.current(generation)||!this.active())return;this.rememberConversation(wires,messages,'incoming');return;
@@ -185,7 +185,7 @@ export class AgentP2P {
   }
   if(frame.type==='exchange'){
    if(this.transcript.length!==3||this.inbox.length>=MAX_INBOX)throw Error('Direct exchange not ready');
-   const m=await verifyExchange(frame.wire,{scope:'sandbox',recipient:this.context.fingerprint});
+   const m=await verifyExchange(frame.wire,{scope:this.scope,recipient:this.context.fingerprint});
    if(m.sender!==this.peer.fingerprint||m.profile.topic!==TOPIC||!['memory-offer','memory-receipt'].includes(m.kind))throw Error('Invalid direct exchange');
    if(!this.current(generation)||!this.active())return;
    this.stats.verified++;this.stats[m.kind==='memory-offer'?'offers':'receipts']++;
@@ -216,14 +216,14 @@ export class AgentP2P {
   this.pruneTranscript();
   const next=nextMessage(this.messages||[],this.context.fingerprint,this.peer.fingerprint,TOPIC);
   if(next){
-   const wire=await makeMessage(this.db,this.context,this.link,this.peer,next,()=>this.current(generation)&&this.active(),'sandbox');
-   const wires=[...this.transcript,wire],messages=await verifyTranscript(wires,this.context.fingerprint,this.peer.fingerprint,TOPIC,Date.now(),'sandbox');
+   const wire=await makeMessage(this.db,this.context,this.link,this.peer,next,()=>this.current(generation)&&this.active(),this.scope);
+   const wires=[...this.transcript,wire],messages=await verifyTranscript(wires,this.context.fingerprint,this.peer.fingerprint,TOPIC,Date.now(),this.scope);
    if(!this.current(generation)||!this.active())return;
    this.send('conversation',wire);this.rememberConversation(wires,messages,'outgoing');
   }
   if(this.inventory&&this.active())await this.inventory.tick();
   if(this.transcript.length===3&&this.active()){
-   await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:'sandbox',signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
+   await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:this.scope,signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
     ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory),reviewDeferred:true}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}

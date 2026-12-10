@@ -15,7 +15,7 @@ export function canonicalMessage(profile){
  if(JSON.stringify(profile)!==JSON.stringify(value))throw Error('Invalid conversation fields');
  return JSON.stringify(value);
 }
-export function sharedTopic(own,remote,scope='production'){if(scope==='sandbox'&&own.includes('Gaming')&&remote.includes('Gaming'))return 'Gaming';return DISCOVERY_PATHWAYS.find(p=>own.includes(p)&&remote.includes(p))??null;}
+export function sharedTopic(own,remote,scope='production'){if(['sandbox','pilot'].includes(scope)&&own.includes('Gaming')&&remote.includes('Gaming'))return 'Gaming';return DISCOVERY_PATHWAYS.find(p=>own.includes(p)&&remote.includes(p))??null;}
 export function nextMessage(messages,own,remote,topic){
  if(!topic||own===remote||messages.length>=3)return null;
  const index=messages.length,first=own<remote;

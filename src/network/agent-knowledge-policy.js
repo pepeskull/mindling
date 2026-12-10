@@ -62,12 +62,12 @@ export async function verifyReceivedOrigin(memory,recipient=memory?.exchangeProp
  try{
   if(memory.exchangePropagation){
    const bundle=memory.exchangePropagation;
-   const {original,memory:source}=await verifyPropagation(bundle,{recipient,now:bundle.hops.at(-1).payload.createdAt});
+   const {original,memory:source}=await verifyPropagation(bundle,{scope:o.scope,recipient,now:bundle.hops.at(-1).payload.createdAt});
    return {valid:original.id===o.offerId&&original.sender===o.sender&&original.mindlingId===o.mindlingId&&original.profile.proof.hash===o.proofHash&&original.recipient===o.recipient,contentMatches:source.content===memory.content,mindlingId:original.mindlingId};
   }
   if(memory.exchangeRelay){
    const wire=memory.exchangeRelay;
-   const {relay,original,memory:source}=await verifyRelay(wire,{recipient,now:wire.payload.createdAt});
+   const {relay,original,memory:source}=await verifyRelay(wire,{scope:o.scope,recipient,now:wire.payload.createdAt});
    return {valid:original.id===o.offerId&&original.sender===o.sender&&original.mindlingId===o.mindlingId&&original.profile.proof.hash===o.proofHash&&original.recipient===o.recipient&&relay.sender===o.recipient,contentMatches:source.content===memory.content,mindlingId:original.mindlingId};
   }
   const header=JSON.parse(o.offerHeader);

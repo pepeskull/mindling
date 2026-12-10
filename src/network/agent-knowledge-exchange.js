@@ -9,7 +9,7 @@ export const EXCHANGE_MAX_BYTES=65536;
 const HEX96=/^[a-f0-9]{96}$/;
 const HEX32=/^[a-f0-9]{32}$/;
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
-const scopeValid=s=>s==='production'||s==='sandbox';
+const scopeValid=s=>['production','sandbox','pilot'].includes(s);
 function canonicalProfile(kind,p,manifest,now){
  if(!p||!scopeValid(p.scope)||!DISCOVERY_PATHWAYS.includes(p.topic))throw Error('Invalid exchange scope or topic');
  let result;

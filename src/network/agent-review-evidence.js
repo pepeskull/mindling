@@ -8,7 +8,7 @@ export const REVIEW_LIMIT=64;
 const current=m=>m&&!m.supersededBy&&m.intelligence?.current!==false;
 const extract=p=>{const x=JSON.parse(p.profile.proof.snapshot)[2];return {concept:String(x.concept||x.topic||x.content).slice(0,160),content:x.content};};
 export function retainReviewEvidence(mind,p,wire){
- if(p.kind!=='memory-offer'||p.profile.scope!=='sandbox')return false;
+ if(p.kind!=='memory-offer'||!['sandbox','pilot'].includes(p.profile.scope))return false;
  const source=JSON.parse(p.profile.proof.snapshot)[2],e=extract(p);
  if(typeof e.content!=='string'||e.content.length>700||!memoryTopicCompatible(source,p.profile.topic)||!mind.memories.some(m=>current(m)&&normalize(m.content)!==normalize(e.content)&&(normalize(m.concept||m.topic||m.content)===normalize(e.concept)||overlap(features(m.content).terms,features(e.content).terms)>=.65)))return false;
  const rows=Array.isArray(mind.networkReviewEvidence)?mind.networkReviewEvidence:[];
@@ -20,7 +20,7 @@ export function localReviewRows(mind,peer){return (Array.isArray(mind.networkRev
 export async function verifiedReviewEvidence(mind,peer,own){
  const out=[];
  for(const r of localReviewRows(mind,peer)){
-  try{const h=JSON.parse(r.wire.header),p=await verifyExchange(r.wire,{scope:'sandbox',recipient:own,now:h.createdAt}),e=extract(p);
+  try{const h=JSON.parse(r.wire.header),p=await verifyExchange(r.wire,{scope:mind.networkPilot===true?'pilot':'sandbox',recipient:own,now:h.createdAt}),e=extract(p);
    if(p.kind==='memory-offer'&&p.sender===peer&&p.profile.proof.hash===r.hash&&e.concept===r.concept&&e.content===r.content)out.push({...e,createdAt:r.observedAt,reviewOnly:true});
   }catch{}
  }

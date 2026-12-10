@@ -26,7 +26,7 @@ function serializeCertificate({ format, manifest, signatures }) {
 }
 
 const signedBytes = manifest => utf8(`mindling-qdna-identity-v1\n${JSON.stringify(canonicalManifest(manifest))}`);
-const fingerprintOf = (keys,activation) => sha384(JSON.stringify([activation==='sandbox'?'mindling-qdna-sandbox-fingerprint-v1':'mindling-qdna-fingerprint-v1',
+const fingerprintOf = (keys,activation) => sha384(JSON.stringify([activation==='sandbox'?'mindling-qdna-sandbox-fingerprint-v1':activation==='pilot'?'mindling-qdna-pilot-fingerprint-v1':'mindling-qdna-fingerprint-v1',
   ALGORITHMS.classical, classicalPublicKey(keys.classical), ALGORITHMS.postQuantum, keys.postQuantum]));
 
 export async function makeQdnaCertificate(identity, { activation, originDNA, postQuantum }) {
@@ -60,7 +60,7 @@ function parseCertificate(text) {
   }
   const time = typeof activatedAt === 'string' ? Date.parse(activatedAt) : NaN;
   if (typeof mindlingId !== 'string' || !/^ML-(?:[A-F0-9]{4}-){2}[A-F0-9]{4}$/.test(mindlingId) ||
-      !['genesis', 'migration', 'sandbox'].includes(activation) ||
+      !['genesis', 'migration', 'sandbox', 'pilot'].includes(activation) ||
       !Number.isFinite(time) || new Date(time).toISOString() !== activatedAt ||
       typeof classicalFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(classicalFingerprint) ||
       typeof qdnaFingerprint !== 'string' || !/^[a-f0-9]{96}$/.test(qdnaFingerprint) ||
