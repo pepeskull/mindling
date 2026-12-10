@@ -32,6 +32,27 @@ function add(a,b){for(const k of Object.keys(a))a[k]+=b[k]||0;return a;}
 export function validMember(m,now=Date.now()){
  return m&&typeof m.fingerprint==='string'&&HEX96.test(m.fingerprint)&&typeof m.id==='string'&&ID.test(m.id)&&typeof m.session==='string'&&HEX32.test(m.session)&&Number.isSafeInteger(m.createdAt)&&Number.isSafeInteger(m.expiresAt)&&m.createdAt<=now+30000&&m.expiresAt>now&&m.expiresAt-m.createdAt===300000&&(m.expansion===undefined||validExpansion(m.expansion));
 }
+// Directory entries are discovery hints, not authenticated channels. An
+// invalid optional hint must not poison the directory or bypass the core
+// member checks. Expired/invalid remote rows can be dropped independently.
+export function readDirectory(data,own,now=Date.now()){
+ if(!data||!Array.isArray(data.members)||data.members.length>64)throw Error('Invalid community directory shape');
+ const members=new Map();let rejected=0,ignoredHints=0;
+ for(const raw of data.members){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)){rejected++;continue;}
+  const {expansion,...core}=raw;
+  const m=expansion===undefined?core:validExpansion(expansion)?raw:core;
+  if(expansion!==undefined&&!validExpansion(expansion))ignoredHints++;
+  if(!validMember(m,now)){rejected++;continue;}
+  if(m.fingerprint===own.fingerprint&&(m.session!==own.session||m.id!==own.id)){rejected++;continue;}
+  const previous=members.get(m.fingerprint);
+  if(!previous||m.createdAt>previous.createdAt)members.set(m.fingerprint,m);
+ }
+ const self=members.get(own.fingerprint);
+ if(!self)throw Error('Community membership missing or invalid (check browser clock and refresh)');
+ members.delete(own.fingerprint);
+ return {self,members,rejected,ignoredHints};
+}
 export async function pairDescriptor(room,own,other){
  if(own.fingerprint===other.fingerprint)throw Error('Self connection');
  const sorted=[own,other].sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
@@ -145,11 +166,10 @@ export class AgentMultiPeer{
    if(!response.ok)throw Error('Community discovery failed ('+response.status+')');
    const raw=await response.text();if(raw.length>(this.automatic?MAX_MAIL_RESPONSE:65536))throw Error('Oversized community directory');
    const data=JSON.parse(raw);
-   if(!Array.isArray(data.members)||data.members.length>64||data.members.some(m=>!validMember(m)))throw Error('Invalid community directory');
    if(!this.current(g))return;
-   const self=data.members.find(m=>m.fingerprint===this.context.fingerprint&&m.session===this.nonce);
-   if(!self)throw Error('Community membership changed');
-   this.error='';this.scans++;const old=this.members;this.members=new Map(data.members.filter(m=>m.fingerprint!==self.fingerprint).map(m=>[m.fingerprint,m]));
+   const {self,members,rejected,ignoredHints}=readDirectory(data,this.own);
+   this.error='';this.scans++;const old=this.members;this.members=members;
+   if(rejected||ignoredHints)this.note('Directory: ignored '+rejected+' invalid or expired member(s), '+ignoredHints+' invalid expansion hint(s)');
    const fresh=[...this.members].some(([fp,m])=>!sameMember(old.get(fp),m));this.quiet=fresh?0:this.quiet+1;this.observeExpansion();
    if(this.automatic){if(!Array.isArray(data.packets)||data.packets.length>32)throw Error('Invalid signaling mailbox');for(const packet of data.packets){if(!this.current(g))return;try{await this.receiveMail(packet,g);}catch(e){this.note('Rejected signaling packet: '+String(e.message).slice(0,100));}}}
    if(this.discoveryEnabled)await this.reconcile(self,g);

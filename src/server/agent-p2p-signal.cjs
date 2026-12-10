@@ -24,16 +24,20 @@ local function run()
   local size=0
   local previous=nil
   for i=1,#entries,2 do
-   local item=cjson.decode(entries[i+1])
-   if item.expiresAt<=now then call('HDEL',KEYS[1],entries[i])
-   elseif entries[i]~=sender then members[#members+1]=item;size=size+1 else previous=item end
+   local ok,item=pcall(cjson.decode,entries[i+1])
+   if not ok or type(item)~='table' or type(item.expiresAt)~='number' or type(item.createdAt)~='number' or item.fingerprint~=entries[i] or item.expiresAt<=now then
+    call('HDEL',KEYS[1],entries[i])
+   elseif entries[i]~=sender then
+    -- Preserve exact JSON values across Redis-compatible Lua runtimes.
+    members[#members+1]=entries[i+1];size=size+1
+   else previous=item end
   end
   if size>=64 then return {409} end
   local member=cjson.decode(wire)
   if previous and previous.createdAt>=member.createdAt then return {409} end
   call('HSET',KEYS[1],sender,wire)
   call('EXPIRE',KEYS[1],300)
-  members[#members+1]=member
+  members[#members+1]=wire
   if ARGV[8]=='1' then
    -- One mailbox drain per discovery cycle, never one read per pair.
    local packets=call('HVALS',KEYS[3])
@@ -137,7 +141,9 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    if(!Array.isArray(result))return fail(503,'SIGNAL_UNAVAILABLE');
    if(result[0]!==200)return fail(result[0]===429?429:result[0]===409?409:400,'SIGNAL_CONFLICT');
    if(op==='join'){
-    const members=result[1]?JSON.parse(result[1]):[];
+    const rawMembers=result[1]?JSON.parse(result[1]):[];
+    if(!Array.isArray(rawMembers)||rawMembers.length>64)return fail(503,'INVALID_DIRECTORY_RESPONSE');
+    const members=rawMembers.map(x=>typeof x==='string'?JSON.parse(x):x);
     const rawPackets=mailEnabled&&result[2]?JSON.parse(result[2]):[];
     const packets=Array.isArray(rawPackets)?rawPackets.map(x=>JSON.parse(x)):[];
     return res.status(200).json(mailEnabled?{members,packets}:{members});

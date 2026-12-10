@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization, feat/qdna-v4-4-3-p2p-sandbox, fix/qdna-v4-4-3-p2p-visibility, feat/qdna-v4-4-4-5-collaborative-network, feat/qdna-v4-4-6-7-intelligent-network, fix/qdna-v4-4-7-1-connections, feat/qdna-v4-4-8-deep-intelligence]
+    branches: [feat/qdna-v4-4-sandbox-integration, feat/qdna-v4-4-2-network-optimization, feat/qdna-v4-4-3-p2p-sandbox, fix/qdna-v4-4-3-p2p-visibility, feat/qdna-v4-4-4-5-collaborative-network, feat/qdna-v4-4-6-7-intelligent-network, fix/qdna-v4-4-7-1-connections, feat/qdna-v4-4-8-deep-intelligence, fix/qdna-v4-4-8-1-directory]
 jobs:
   exchange:
     runs-on: ubuntu-latest
