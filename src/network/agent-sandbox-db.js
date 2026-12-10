@@ -49,6 +49,14 @@ const ADDITIONAL_FACTS=[
  ['Input remapping','Input remapping allows players to assign actions to different controls.'],
  ['Checkpoint recovery','Checkpoint recovery can restore a known game state after failure.']
 ];
+// Deliberately conflicting synthetic claims: never verified knowledge.
+const CONTRAST_FACTS=[
+ ['Rendering','Frustum culling avoids drawing objects outside a camera view.','Frustum culling does not avoid drawing objects outside a camera view.'],
+ ['Game physics','Continuous collision detection can reduce tunneling between simulation steps.','Continuous collision detection cannot reduce tunneling between simulation steps.'],
+ ['Input buffering','Input buffering can preserve a player action until a game accepts it.','Input buffering cannot preserve a player action until a game accepts it.'],
+ ['Animation','Interpolation estimates values between animation keyframes.','Interpolation does not estimate values between animation keyframes.'],
+ ['Game AI','Behavior trees organize decisions using hierarchical control nodes.','Behavior trees do not organize decisions using hierarchical control nodes.']
+];
 // A seed reproduces the fixture distribution, never the identity keys.
 export async function createSandboxAgent(seed=null,{activation='sandbox'}={}){
  const identity=await createLocalIdentity(),now=Date.now();
@@ -105,14 +113,15 @@ export async function sandboxDatabase({seed=null,instance=null}={}){
     return next;
    });
   },
-  async addFixture(){
+  async addFixture({contrast=false}={}){
    let added=null;
    await api.changeGameplay(s=>{
     const mind=s.mind;
     if(mind.memories.length>=1000)return s;
     const known=new Set(mind.memories.map(m=>normalize(m.content)));
     const available=[...FACTS,...ADDITIONAL_FACTS].filter(([,content])=>!known.has(normalize(content)));
-    const fact=available[(parseInt(mind.id.slice(-4),16)+mind.memories.length)%available.length];
+    const contrasts=CONTRAST_FACTS.filter(([,base,opposite])=>known.has(normalize(base))&&!known.has(normalize(opposite)));
+    const fact=contrast?contrasts.map(([concept,,opposite])=>[concept,opposite])[0]:available[(parseInt(mind.id.slice(-4),16)+mind.memories.length)%available.length];
     if(!fact)return s;
     const [concept,content]=fact,now=Date.now();
     const memory={id:crypto.randomUUID(),concept,content,normalized:normalize(content),normalizedConcept:normalize(concept),createdAt:now,...newMemoryEvolution(now),contentIntegrity:capturedContent(content),networkShareable:true,networkTopic:'Gaming',source:'SANDBOX_FIXTURE',intelligence:{kind:'claim',current:true,verification:'unverified-agent-claim'},relatedMemoryIds:[]};

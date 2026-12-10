@@ -63,13 +63,14 @@ function drawNetwork(){
  for(const [,list] of discovery?.conversations||[])for(const m of list)append(el('conversations'),m.sender===latest?.record.fingerprint?'Your Mindling':m.mindlingId,messageText(m.profile));
  if(!el('conversations').childElementCount)append(el('conversations'),'Awaiting conversation','Mindlings initiate their own conversations after a mutual handshake.');
 }
-const labels={'auto-paused':'Auto-paused','manual-paused':'Manual pause','bootstrap':'Discovering',recovering:'Recovering',scanning:'Scanning',active:'Active'};
+const labels={'auto-paused':'Auto-paused','manual-paused':'Manual pause','bootstrap':'Discovering',recovering:'Recovering','mesh-settling':'P2P settling',scanning:'Scanning',active:'Active'};
 function drawMesh(connections){
  const m=multi()&&discovery.context?discovery:null,mode=m?.discoveryMode;
  el('network-active').textContent=String(connections.length);el('network-target').textContent=m?.automatic?m.expected+' available peer target · '+m.pending+' pending':'Authenticated P2P';el('network-known').textContent=String(Object.keys(latest?.state.mind.networkRelationships||{}).length);
  el('network-redis-state').textContent=mode?labels[mode]||mode:'Disconnected';
  el('network-redis-state').dataset.paused=String(mode==='auto-paused'||mode==='manual-paused');
- el('network-next-reserve').textContent=m?.nextWake>Date.now()?'Next Redis check in '+Math.ceil((m.nextWake-Date.now())/1000)+' s':'No scheduled Redis check';
+ el('network-anchor').textContent=m?.anchor?'Expansion anchor: '+(m.members.get(m.anchor.fingerprint)?.id||m.children.get(m.anchor.fingerprint)?.member.id||'selected peer'):'';
+ el('network-next-reserve').textContent=m?.nextWake>Date.now()?(mode==='mesh-settling'?'Fallback check in ':'Next Redis check in ')+Math.ceil((m.nextWake-Date.now())/1000)+' s':'No scheduled Redis check';
  el('network-mesh-state').textContent=m?.automatic&&connections.length?'Active':'Inactive';
  const routes=m?[...m.routes.values()].filter(r=>r.expiresAt>Date.now()&&!connections.some(c=>c.fingerprint===r.member.fingerprint)):[];
  el('network-routes').textContent=routes.length+' available introductions';
@@ -136,17 +137,21 @@ const render=()=>{
 function drawCollaboration(mind){
  const relationships=Object.values(mind.networkRelationships||{}),active=new Set((discovery?.connections||[]).map(c=>c.fingerprint));
  el('relationship-summary').textContent=relationships.length+' known relationships · '+relationships.filter(r=>active.has(r.fingerprint)).length+' connected';
- renderRows(el('relationships'),relationships.sort((a,b)=>b.lastSeen-a.lastSeen).map(r=>[r.id,(active.has(r.fingerprint)?'Connected':'Offline / remembered')+' · '+r.sessions+' sessions · '+Object.keys(r.questions||{}).length+' discussed pairs']),'No relationships yet');
+ renderRows(el('relationships'),relationships.sort((a,b)=>b.lastSeen-a.lastSeen).map(r=>[r.id,(active.has(r.fingerprint)?'Connected':'Offline / remembered')+' · '+r.sessions+' sessions · '+Object.keys(r.questions||{}).length+' legacy pairs · '+Object.values(r.deepThreads||{}).filter(t=>t.complete).length+' reviewed investigations']),'No relationships yet');
  const events=relationships.flatMap(r=>(r.events||[]).map(e=>({...e,peer:r.id}))).sort((a,b)=>b.at-a.at).slice(0,40);
  renderRows(el('collab-dialogue'),events.map(e=>[e.peer+' · '+e.direction+' · '+e.kind,e.text]),'Awaiting shared evidence');
- renderRows(el('collab-hypotheses'),relationships.flatMap(r=>(r.hypotheses||[]).slice(-20).map(h=>[r.id+' · Unverified hypothesis',h.text])),'No hypotheses yet');
+ const investigations=relationships.flatMap(r=>Object.values(r.deepThreads||{}).map(t=>({...t,peer:r.id}))).sort((a,b)=>b.at-a.at).slice(0,30);
+ renderRows(el('collab-investigations'),investigations.map(t=>[t.peer+' · '+(t.complete?'Reviewed':t.archived?'Archived':'In progress · '+t.last.kind),(t.last.parent?'Follow-up · ':'')+t.last.evidence.map(e=>e.concept).join(' / ')]),'No investigations yet');
+ renderRows(el('collab-review-evidence'),(mind.networkReviewEvidence||[]).slice(-20).reverse().map(e=>[(relationships.find(r=>r.fingerprint===e.sender)?.id||'Peer')+' · '+e.concept+' · Review only',e.content]),'No deferred review claims');
+ renderRows(el('collab-hypotheses'),relationships.flatMap(r=>(r.hypotheses||[]).slice(-20).map(h=>[r.id+' · '+(h.assessment==='possible-conflict'?'Unresolved potential conflict':'Unverified hypothesis')+(h.parent?' · Follow-up':''),h.text])),'No hypotheses yet');
 }
 let adding=false;
-async function introduce(){if(adding||busy||!db)return;adding=true;el('add-evidence').disabled=true;
- try{const fact=await db.addFixture();el('evidence-status').textContent=fact?'New sealed test fact: '+fact:'All curated test facts already known.';render();}
- catch(e){el('evidence-status').textContent=e.message;}finally{adding=false;el('add-evidence').disabled=false;}
+async function introduce(contrast=false){if(adding||busy||!db)return;adding=true;el('add-evidence').disabled=true;el('add-contrast').disabled=true;
+ try{const fact=await db.addFixture({contrast});el('evidence-status').textContent=fact?(contrast?'New unverified synthetic contrast: ':'New sealed test fact: ')+fact:contrast?'No unused contrast with a known base claim.':'All curated test facts already known.';render();}
+ catch(e){el('evidence-status').textContent=e.message;}finally{adding=false;el('add-evidence').disabled=false;el('add-contrast').disabled=false;}
 }
 el('add-evidence').addEventListener('click',()=>void introduce());
+el('add-contrast').addEventListener('click',()=>void introduce(true));
 setInterval(()=>{if(el('auto-evidence').checked&&multi()&&discovery.context)void introduce();},60000);
 el('seal-select').addEventListener('change',()=>renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===el('seal-select').value)));
 function openSeal(id){showPage('settings');el('dna-details').open=true;el('seal-select').value=id;renderSealDetail(el('seal-detail'),findings.find(f=>f.memoryId===id));}
@@ -211,7 +216,7 @@ async function init(){
   el('seed').value=String(s.seed);el('instance-label').textContent=(instance?'Independent sandbox instance: '+instance:'Default sandbox instance')+' · Stored scenario '+s.seed;
   memoryView=new NeuralMemoryView(el('memory-view'),{onOpenMemorySeal:openSeal});memoryView.showSidebarTab(true);
   await draw();
-  el('start').disabled=false;el('reset').disabled=false;el('add-evidence').disabled=false;
+  el('start').disabled=false;el('reset').disabled=false;el('add-evidence').disabled=false;el('add-contrast').disabled=false;
   busy=false;render();
   try{
    brain=new BrainRenderer(el('brain'),null,{externallyScheduled:true});
@@ -243,11 +248,11 @@ function renderPerformance(){
   const d=endpoints.find(([key])=>key==='p2p-discovery')?.[1];
   set('perf-links',String(discovery.connections.length));set('perf-budget',discovery.capacity+' simultaneous connection budget · '+discovery.expected+' available target · '+discovery.pending+' pending');
   set('perf-dialogue',n(p.dialogue)+' / '+n(p.reflections));set('perf-relays',n(p.relays)+' relay frames');
-  set('perf-avoided',n(p.avoided||0));set('perf-inventory',n(p.inventories||0));set('perf-introductions',n(p.introductions||0)+' / '+n(p.meshSignals||0));set('perf-accepted-relays',n(p.relayAccepted||0)+' accepted propagation receipts');
+  set('perf-avoided',n(p.avoided||0));set('perf-inventory',n(p.inventories||0));set('perf-introductions',n(p.introductions||0)+' / '+n(p.meshSignals||0));set('perf-accepted-relays',n(p.relayAccepted||0)+' accepted propagation receipts');set('perf-expansion',discovery.mailboxLinks+' / '+discovery.meshLinks);set('perf-deep',n(p.deepTurns||0)+' / '+n(p.deepReviews||0));set('perf-deep-detail','Turns / reviews · '+n(p.deepFollowups||0)+' follow-ups · '+n(p.deepConflicts||0)+' conflict reviews');
   set('perf-directory',n(d?.redisRequests||0));set('perf-directory-bytes',fmt((d?.redisSent||0)+(d?.redisReceived||0)));
   el('toggle-discovery').textContent=discovery.discoveryEnabled?'Pause discovery for benchmark':'Resume discovery';
   el('toggle-discovery').disabled=!discovery.context;
-  set('discovery-note',discovery.scanning?'Discovery request in progress':discovery.discoveryMode==='auto-paused'?'Redis Discovery auto-paused · P2P active':discovery.discoveryEnabled?(discovery.discoveryMode==='recovering'?'Recovering unresolved peer links · batched mailbox polling':'Discovery active · batched mailbox polling'):'Discovery manually paused · existing channels remain active');set('manual-discovery-state',el('discovery-note').textContent);
+  set('discovery-note',discovery.scanning?'Discovery request in progress':discovery.discoveryMode==='auto-paused'?'Redis Discovery auto-paused · P2P active':discovery.discoveryEnabled?(discovery.discoveryMode==='recovering'?'Recovering unresolved peer links · batched mailbox polling':discovery.discoveryMode==='mesh-settling'?'P2P expansion settling · Redis polling deferred':'Discovery active · batched mailbox polling'):'Discovery manually paused · existing channels remain active');set('manual-discovery-state',el('discovery-note').textContent);
   const host=el('perf-peer-links');host.replaceChildren();for(const link of discovery.links){const row=document.createElement('tr');for(const value of [link.id,link.mode+(link.error?' · '+link.error:''),link.path+' · '+link.via,n(link.stats.sent)+' / '+n(link.stats.received),fmt(link.stats.sentBytes+link.stats.receivedBytes)]){const c=document.createElement('td');c.textContent=value;row.append(c);}host.append(row);}
  }
  el('p2p-performance').hidden=!p;

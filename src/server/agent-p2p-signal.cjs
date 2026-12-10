@@ -111,7 +111,9 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    const ip=String(req.headers['x-vercel-forwarded-for']||req.socket?.remoteAddress||'unknown').split(',')[0].trim().slice(0,80);
    const multi=op==='join'||op==='mail-send'||room.startsWith('mp-');
    if(op==='join'&&room.startsWith('mp-'))return fail(400,'INVALID_COMMUNITY');
-   const member=op==='join'?{fingerprint:p.sender,id:p.mindlingId,session:p.session,createdAt:p.createdAt,expiresAt:p.expiresAt}:null;
+   let expansion=null;
+   if(op==='join'&&p.sdp){try{expansion=(await import('../network/agent-expansion-policy.js')).parseExpansion(p.sdp);}catch{return fail(400,'INVALID_EXPANSION_HINT');}}
+   const member=op==='join'?{fingerprint:p.sender,id:p.mindlingId,session:p.session,createdAt:p.createdAt,expiresAt:p.expiresAt,...(expansion?{expansion}:{})}:null;
    const mailKey=(fingerprint,nonce)=>prefix+hash(token+':mailbox:'+room+':'+fingerprint+':'+nonce);
    const mailEnabled=op==='join'&&mailbox===true;
    const keys=[prefix+hash(token+':'+(op==='join'?'directory:':'pair:')+room),prefix+'rate:'+(multi?'multi:':'legacy:')+hash(ip)+':'+Math.floor(clock()/60000)];

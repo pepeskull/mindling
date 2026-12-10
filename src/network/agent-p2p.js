@@ -24,7 +24,7 @@ async function gather(pc,signal){
  if(signal.aborted||!pc.localDescription?.sdp)throw Error('ICE canceled');
  return pc.localDescription.sdp;
 }
-const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,errors:0});
+const emptyStats=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,deepTurns:0,deepReviews:0,deepFollowups:0,deepConflicts:0,errors:0});
 export class AgentP2P {
  constructor(db,onChange,{fetcher,role,room,expectedPeer=null,collaborative=false,smart=false,signaler=null,onMesh=()=>{},onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
   if(!['offer','answer'].includes(role)||typeof room!=='string'||!ROOM.test(room))throw Error('Choose a P2P role and valid room');
@@ -224,7 +224,7 @@ export class AgentP2P {
   if(this.inventory&&this.active())await this.inventory.tick();
   if(this.transcript.length===3&&this.active()){
    await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:'sandbox',signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
-    ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory)}:{}),
+    ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory),reviewDeferred:true}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id);this.onKnowledge(event);}}});

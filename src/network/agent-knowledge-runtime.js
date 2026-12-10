@@ -6,6 +6,7 @@ import {assertNetworkContext} from './agent-network-runtime.js';
 import {assessKnowledge,receivedMemory,appendReceivedMemory,memoryTopicCompatible} from './agent-knowledge-policy.js';
 import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {originPathways} from '../pathways/pathways.js';
+import {retainReviewEvidence} from './agent-review-evidence.js';
 
 const MAX_LOG=40,MAX_RECORDS=256;
 const list=value=>Array.isArray(value)?value:[];
@@ -133,7 +134,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
     }
     if(!prior&&decision!=='accepted'){
      const saved=await write(s=>{
-      if(!decisionFor(s.mind,message))remember(s,decision);return s;
+      if(!decisionFor(s.mind,message)){remember(s,decision);if(decision==='deferred'&&scope==='sandbox'&&transport?.reviewDeferred===true)retainReviewEvidence(s.mind,message,wire);}return s;
      });
      decision=decisionFor(saved.mind,message)?.decision||decision;
     }
