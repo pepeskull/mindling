@@ -100,7 +100,7 @@ export class NeuralMemoryView {
     }
   }
   on(target,type,callback,options={}){target.addEventListener(type,callback,{...options,signal:this.abort.signal});}
-  update(state){if(this.abort.signal.aborted)return;this.state=state||{};this.restoreView();const signature=memorySignature(this.state)+JSON.stringify([tasksFor(this.state),this.state.researchPermissions]);if(signature===this.signature)return;this.signature=signature;this.dirty=true;if(this.visible)this.queueBuild();}
+  update(state){if(this.abort.signal.aborted)return;this.state=state||{};this.restoreView();const signature=memorySignature(this.state)+JSON.stringify([tasksFor(this.state),this.state.researchPermissions]);if(signature===this.signature){const active=[this.hover,this.selected].map(id=>this.positions.get(id)).filter(isLearned);for(const node of active){const fresh=(this.state.memories||[]).find(m=>m.id===node.recordId);if(fresh&&originEvidenceKey(fresh)!==originEvidenceKey(node.raw)){this.dirty=true;if(this.visible)this.queueBuild();break;}}return;}this.signature=signature;this.dirty=true;if(this.visible)this.queueBuild();}
   setVisible(visible){if(this.abort.signal.aborted)return;this.visible=visible;if(visible){if(this.dirty)this.queueBuild();else this.drawSoon();}else{this.cancelDrag?.();this.capturePositions();this.scheduleSave();this.stopFlow();cancelAnimationFrame(this.frame);this.frame=null;this.hideTooltip();this.hideOriginCard();}}
   queueBuild(){if(this.pending||!this.state||document.hidden||this.loadingView||this.abort.signal.aborted)return;this.pending=true;const token=this.generation;setTimeout(()=>{this.pending=false;if(token!==this.generation||!this.visible||document.hidden||this.loadingView||!this.state)return;this.graph=graphData(this.state);this.renderStats();this.rebuild(!this.fitted);this.renderRadar();this.dirty=false;},0);}
   renderStats(){const strip=this.root.querySelector('.memory-stat-strip');strip.replaceChildren();for(const [value,name] of [[this.graph.stats.canonical,'Canonical memories'],[this.graph.stats.areas,'Knowledge areas'],[this.graph.stats.associations,'Stored associations']]){const item=el('div');if(name==='Stored associations')item.title='Unique undirected persisted memory associations. Reciprocal links count once; organization, history and submission groups are excluded.';item.append(el('strong',value),el('span',name));strip.append(item);}}
@@ -160,7 +160,8 @@ export class NeuralMemoryView {
     const hover=this.positions.get(this.hover),selected=this.positions.get(this.selected),node=isLearned(hover)?hover:!hover&&isLearned(selected)?selected:null;
     if(!node||this.drag||!this.visible||document.hidden){this.hideOriginCard();return;}
     const x=node.x*this.zoom+this.pan.x,y=node.y*this.zoom+this.pan.y;if(x<0||y<0||x>w||y>h){this.hideOriginCard();return;}
-    const proof=this.originProof(node.raw),status=originStatus(proof.result),sender='Learned from '+(node.raw.exchangeOrigin.mindlingId||'Mindling');
+    const fresh=(this.state.memories||[]).find(m=>m.id===node.recordId)||node.raw;if(!fresh.exchangeOrigin){this.hideOriginCard();return;}
+    const proof=this.originProof(fresh),status=originStatus(proof.result),sender='Learned from '+(fresh.exchangeOrigin.mindlingId||'Mindling');
     const key=JSON.stringify([node.id,sender,status.tone,status.label]);
     if(this.originCard.dataset.key!==key){this.originCard.dataset.key=key;this.originCard.querySelector('[data-origin-sender]').textContent=sender;this.originCard.querySelector('[data-origin-status]').textContent=status.label;this.originCard.querySelector('.memory-origin-status').dataset.tone=status.tone;}
     this.originCard.hidden=false;
@@ -270,7 +271,7 @@ export class NeuralMemoryView {
     if(memory.exchangeOrigin){
       field('Learned from Mindling',memory.exchangeOrigin.mindlingId||'Agent Mind');field('Claim status','Not independently verified');if(memory.exchangePropagation)field('Forwarding hops',String(memory.exchangePropagation.hops.length));
       const origin=el('p','Verifying origin signatures…','agent-memory-origin');host.append(origin);
-      const proof=this.originProof(memory);void proof.promise.then(result=>{if(origin.isConnected)origin.textContent=result?.valid?(result.contentMatches?'Origin verified · both Q-DNA signatures valid':'Origin verified · local content revised'):'Origin proof failed verification';});
+      const proof=this.originProof((this.state.memories||[]).find(m=>m.id===memory.id)||memory);void proof.promise.then(result=>{if(origin.isConnected)origin.textContent=result?.valid?(result.contentMatches?'Origin verified · both Q-DNA signatures valid':'Origin verified · local content revised'):'Origin proof failed verification';});
     }
     field('Strength',displayMemoryStrength(memory.strength));field('Activations',Number.isSafeInteger(memory.activations)&&memory.activations>=0?String(memory.activations):'Not recorded');host.append(dl);
     if(this.onOpenMemorySeal){if(previousSeal&&previousSeal.dataset.memorySealDetail===memory.id&&this.sealIdentity===this.state?.mindlingId){host.append(previousSeal);this.renderSelectedSeal();}else{const panel=el('section',undefined,'memory-seal-detail');panel.dataset.memorySealDetail=memory.id;panel.append(el('h4','Quantum Memory Seal'));const detail=el('div');detail.dataset.memorySealContent='';panel.append(detail);const open=el('button','Inspect seal →','memory-seal-open');open.type='button';open.addEventListener('click',()=>this.onOpenMemorySeal(memory.id));panel.append(open);host.append(panel);this.renderSelectedSeal();}}
