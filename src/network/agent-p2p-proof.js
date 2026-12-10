@@ -5,6 +5,7 @@ import {base64url,decodeBytes,ECDSA_SHA256,P256,signSealedPostQuantum,utf8,verif
 import {assertNetworkCertificateScope} from './agent-network-protocol.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
+import {parseExpansion} from './agent-expansion-policy.js';
 export const ROOM=/^[a-zA-Z0-9_-]{1,48}$/;
 const HEX96=/^[a-f0-9]{96}$/,HEX32=/^[a-f0-9]{32}$/;
 export const SIGNAL_TTL=120000,LEASE_TTL=150000,DIRECTORY_TTL=300000;
@@ -17,7 +18,8 @@ function canonical(p,now){
  (p.kind==='presence'?p.recipient!==null:p.kind==='offer'&&p.recipient===null?false:typeof p.recipient!=='string'||!HEX96.test(p.recipient)||p.recipient===p.sender)||
  !Number.isSafeInteger(p.createdAt)||!Number.isSafeInteger(p.expiresAt)||p.createdAt>now+30000||p.expiresAt<=now||
  p.expiresAt-p.createdAt!==ttlFor(p.kind)||
- typeof p.sdp!=='string'||(['auth','presence'].includes(p.kind)?p.sdp!=='':['dialogue','mesh-intro','relay-hop','relay-receipt'].includes(p.kind)?utf8(p.sdp).length>(p.kind==='mesh-intro'?10000:4096)||!p.sdp.startsWith('{'):p.kind==='inventory'?utf8(p.sdp).length>40000||!p.sdp.startsWith('{'):p.kind==='relay'?utf8(p.sdp).length>45000||!p.sdp.startsWith('{'):!p.sdp.startsWith('v=0')||utf8(p.sdp).length>24576))throw Error('Invalid P2P proof');
+ typeof p.sdp!=='string'||(p.kind==='auth'?p.sdp!=='':p.kind==='presence'?p.sdp.length>512:['dialogue','mesh-intro','relay-hop','relay-receipt'].includes(p.kind)?utf8(p.sdp).length>(p.kind==='mesh-intro'?10000:4096)||!p.sdp.startsWith('{'):p.kind==='inventory'?utf8(p.sdp).length>40000||!p.sdp.startsWith('{'):p.kind==='relay'?utf8(p.sdp).length>45000||!p.sdp.startsWith('{'):!p.sdp.startsWith('v=0')||utf8(p.sdp).length>24576))throw Error('Invalid P2P proof');
+ if(p.kind==='presence'){const h=parseExpansion(p.sdp);if(h?.anchor?.fingerprint===p.sender)throw Error('Self expansion anchor');}
  const value={room:p.room,session:p.session,kind:p.kind,sender:p.sender,recipient:p.recipient,createdAt:p.createdAt,expiresAt:p.expiresAt,sdp:p.sdp};
  if(JSON.stringify(p)!==JSON.stringify(value))throw Error('Noncanonical P2P proof');
  return utf8(DOMAIN+JSON.stringify(value));

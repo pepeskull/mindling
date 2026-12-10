@@ -1,4 +1,5 @@
 import {verifyP2P} from './agent-p2p-proof.js';
+import {DeepDialogue} from './agent-deep-dialogue.js';
 import {validateDialogue,nextQuestion,replyTo,dialogueText,exactEvidence,ownsQuestion} from './agent-collaborative-reasoning.js';
 import {originalOffer,verifyRelay} from './agent-knowledge-relay.js';
 import {propagationRoot,appendPropagation,verifyPropagation,prefixHash} from './agent-knowledge-propagation.js';
@@ -7,7 +8,7 @@ import {assertNetworkContext} from './agent-network-runtime.js';
 const RELAY_INTERVAL=15000,DIALOGUE_INTERVAL=12000;
 const initial=(peer)=>({id:peer.id,fingerprint:peer.fingerprint,firstSeen:Date.now(),lastSeen:Date.now(),sessions:0,questions:{},relayed:{},events:[],hypotheses:[]});
 export class CollaborativeSession{
- constructor(link){this.link=link;this.generation=link.generation;this.ready=false;this.lastDialogue=0;this.lastRelay=0;this.pendingPropagation=null;this.blockedPropagation=new Set();}
+ constructor(link){this.link=link;this.generation=link.generation;this.ready=false;this.lastDialogue=0;this.lastRelay=0;this.pendingPropagation=null;this.blockedPropagation=new Set();this.deep=link.smart?new DeepDialogue(this):null;}
  active(g=this.generation){return this.link.current(g)&&this.link.active();}
  async mind(){await assertNetworkContext(this.link.db,this.link.context);if(!this.active())throw Error('Collaboration canceled');return (await this.link.db.get('gameplay','primary')).state.mind;}
  async change(fn,seal=null){
@@ -54,7 +55,9 @@ export class CollaborativeSession{
    l.stats.verified++;l.stats.relays++;l.pulse('incoming',id);l.onChange();return;
   }
   const verified=await verifyP2P(wire,{...expected,kind:'dialogue'});
-  const p=await validateDialogue(JSON.parse(verified.sdp));
+  const raw=JSON.parse(verified.sdp);
+  if(raw?.version===2){if(!this.deep)throw Error('Deep dialogue not enabled');await this.deep.receive(raw,wire,generation);return;}
+  const p=await validateDialogue(raw);
   if(!this.active(generation))return;
   const mind=await this.mind(),r=mind.networkRelationships?.[l.peer.fingerprint],prior=r?.questions?.[p.key];
   // Do not turn unverified text into new memory. Both evidence items must
@@ -121,9 +124,12 @@ export class CollaborativeSession{
   if(!this.active(generation))return;await this.ensure();const l=this.link;
   const now=Date.now();
   if(now-this.lastDialogue>=DIALOGUE_INTERVAL){
-   this.lastDialogue=now;const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
-   const p=await nextQuestion(mind,l.peer.fingerprint,l.context.fingerprint,r);
-   if(p)await this.sendDialogue(p);
+   this.lastDialogue=now;
+   if(this.deep)await this.deep.tick();else{
+    const mind=await this.mind(),r=mind.networkRelationships[l.peer.fingerprint];
+    const p=await nextQuestion(mind,l.peer.fingerprint,l.context.fingerprint,r);
+    if(p)await this.sendDialogue(p);
+   }
   }
   if(now-this.lastRelay<RELAY_INTERVAL)return;this.lastRelay=now;
   if(l.smart){await this.propagate(generation);return;}

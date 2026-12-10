@@ -6,6 +6,7 @@ import {AgentP2P} from './agent-p2p.js';
 import {signP2P,verifyP2P,ROOM,sessionNonce} from './agent-p2p-proof.js';
 import {sha384} from '../identity/qdna-crypto.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
+import {EXPANSION_GRACE,validExpansion,chooseAnchor,membership,sameAnchor,expansionDecision} from './agent-expansion-policy.js';
 const HEX96=/^[a-f0-9]{96}$/,HEX32=/^[a-f0-9]{32}$/,ID=/^ML-(?:[A-F0-9]{4}-){2}[A-F0-9]{4}$/;
 const RETRY_MS=130000,SCAN_MS=60000,INITIAL_SCAN_MS=8000;
 const MIN_BOOTSTRAP_MS=45000,MAIL_SCAN_MS=10000,MAX_MAIL_RESPONSE=2400000;
@@ -26,10 +27,10 @@ const memberShape=m=>({fingerprint:m.fingerprint,id:m.id,session:m.session});
 const validDescriptor=m=>m&&Object.keys(m).sort().join(',')==='fingerprint,id,session'&&typeof m.fingerprint==='string'&&HEX96.test(m.fingerprint)&&typeof m.id==='string'&&ID.test(m.id)&&typeof m.session==='string'&&HEX32.test(m.session);
 const sameMember=(a,b)=>a&&b&&a.fingerprint===b.fingerprint&&a.id===b.id&&a.session===b.session;
 const directMember=(m,now=Date.now())=>({...memberShape(m),createdAt:now,expiresAt:now+300000});
-const empty=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,errors:0});
+const empty=()=>({sent:0,received:0,sentBytes:0,receivedBytes:0,verified:0,offers:0,receipts:0,conversations:0,auth:0,dialogue:0,reflections:0,relays:0,inventories:0,avoided:0,introductions:0,meshSignals:0,relayAccepted:0,deepTurns:0,deepReviews:0,deepFollowups:0,deepConflicts:0,errors:0});
 function add(a,b){for(const k of Object.keys(a))a[k]+=b[k]||0;return a;}
 export function validMember(m,now=Date.now()){
- return m&&typeof m.fingerprint==='string'&&HEX96.test(m.fingerprint)&&typeof m.id==='string'&&ID.test(m.id)&&typeof m.session==='string'&&HEX32.test(m.session)&&Number.isSafeInteger(m.createdAt)&&Number.isSafeInteger(m.expiresAt)&&m.createdAt<=now+30000&&m.expiresAt>now&&m.expiresAt-m.createdAt===300000;
+ return m&&typeof m.fingerprint==='string'&&HEX96.test(m.fingerprint)&&typeof m.id==='string'&&ID.test(m.id)&&typeof m.session==='string'&&HEX32.test(m.session)&&Number.isSafeInteger(m.createdAt)&&Number.isSafeInteger(m.expiresAt)&&m.createdAt<=now+30000&&m.expiresAt>now&&m.expiresAt-m.createdAt===300000&&(m.expansion===undefined||validExpansion(m.expansion));
 }
 export async function pairDescriptor(room,own,other){
  if(own.fingerprint===other.fingerprint)throw Error('Self connection');
@@ -42,10 +43,10 @@ export function selectPeers(members,own,existing,capacity,now=Date.now()){
  return candidates.sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint)).slice(0,Math.max(0,capacity-existing.size));
 }
 export class AgentMultiPeer{
- constructor(db,onChange,{room,fetcher,capacity=9,automatic=true,peerFactory=(...args)=>new AgentP2P(...args),onKnowledge=()=>{}}={}){
+ constructor(db,onChange,{room,fetcher,capacity=9,automatic=true,expansion=automatic,peerFactory=(...args)=>new AgentP2P(...args),onKnowledge=()=>{}}={}){
   if(typeof room!=='string'||!ROOM.test(room)||room.startsWith('mp-')||!Number.isInteger(capacity)||capacity<1||capacity>16)throw Error('Invalid community or connection budget');
-  this.db=db;this.onChange=onChange;this.room=room;this.fetcher=fetcher;this.capacity=capacity;this.automatic=automatic;this.peerFactory=peerFactory;this.onKnowledge=onKnowledge;
-  this.children=new Map();this.members=new Map();this.archive=empty();this.generation=0;this.context=null;this.mode='disconnected';this.state='idle';this.error='';this.discoveryEnabled=true;this.nextWake=0;this.scanning=false;this.discoveryMode='bootstrap';this.manualPause=false;this.routes=new Map();this.meshSeen=new Map();this.activity=[];this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.failures=new Map();
+  this.db=db;this.onChange=onChange;this.room=room;this.fetcher=fetcher;this.capacity=capacity;this.automatic=automatic;this.expansion=automatic&&expansion;this.peerFactory=peerFactory;this.onKnowledge=onKnowledge;
+  this.children=new Map();this.members=new Map();this.archive=empty();this.generation=0;this.context=null;this.mode='disconnected';this.state='idle';this.error='';this.discoveryEnabled=true;this.nextWake=0;this.scanning=false;this.discoveryMode='bootstrap';this.manualPause=false;this.routes=new Map();this.meshSeen=new Map();this.activity=[];this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.failures=new Map();this.anchor=null;this.anchorAt=0;this.observedMembers=new Map();
  }
  get connections(){return [...this.children.values()].flatMap(x=>x.agent.active()?x.agent.connections:[]);}
  get peers(){const now=Date.now(),out=new Map([...this.members].filter(([,m])=>m.expiresAt>now).map(([fp,m])=>[fp,{...m,shared:['Gaming']}]));
@@ -59,19 +60,47 @@ export class AgentMultiPeer{
  get pending(){return [...this.children.values()].filter(x=>['signaling','authenticating'].includes(x.agent.mode)).length;}
  get expected(){const known=new Set(this.connections.map(c=>c.fingerprint));for(const m of this.members.values())if(validMember(m)&&m.fingerprint!==this.context?.fingerprint)known.add(m.fingerprint);for(const r of this.routes.values())if(r.expiresAt>Date.now())known.add(r.member.fingerprint);return Math.min(this.capacity,known.size);}
  get retryIn(){const now=Date.now(),times=[...this.children.values()].filter(x=>x.retryAt>now).map(x=>x.retryAt-now);return times.length?Math.min(...times):0;}
+ get pendingMailbox(){return [...this.children.values()].filter(x=>!x.via&&['signaling','authenticating'].includes(x.agent.mode)).length;}
+ get meshLinks(){return [...this.children.values()].filter(x=>x.via&&x.agent.active()).length;}
+ get mailboxLinks(){return this.connections.length-this.meshLinks;}
  get own(){return {fingerprint:this.context.fingerprint,id:this.context.id,session:this.nonce};}
+ observeExpansion(now=Date.now()){
+  if(!this.expansion)return;
+  for(const [fp,m] of this.members){const hint=JSON.stringify([m.session,m.expansion?.anchor||null]),previous=this.observedMembers.get(fp);if(!previous||previous.hint!==hint)this.observedMembers.set(fp,{hint,at:now});}
+  for(const fp of this.observedMembers.keys())if(!this.members.has(fp)&&!this.children.has(fp))this.observedMembers.delete(fp);
+  if(this.connections.length||this.pending)return;
+  const existing=this.anchor&&this.members.get(this.anchor.fingerprint);
+  if(this.anchor&&sameAnchor(this.anchor,existing)&&now-this.anchorAt<EXPANSION_GRACE)return;
+  const candidate=chooseAnchor([...this.members.values()],this.context.fingerprint);
+  if(candidate){this.anchor=membership(candidate);this.anchorAt=now;this.note('Expansion anchor selected: '+candidate.id+' · prefer one Redis bridge');}
+  else if(this.anchor&&now-this.anchorAt>=EXPANSION_GRACE){this.anchor=null;this.anchorAt=0;}
+ }
+ decision(member,now=Date.now()){
+  if(!this.expansion)return 'mail';
+  const route=this.routes.get(member.fingerprint),failure=this.failures.get(member.fingerprint);
+  const usable=route&&sameMember(route.member,member)&&route.expiresAt>now&&this.children.get(route.via)?.agent.active()&&!(failure?.session===member.session&&failure.error&&now-failure.at<EXPANSION_GRACE);
+  return expansionDecision({own:this.own,connected:this.connections.length,anchor:this.anchor,anchorAt:this.anchorAt,member,seenAt:this.observedMembers.get(member.fingerprint)?.at||0,now,route:Boolean(usable)});
+ }
+ get meshSettling(){
+  if(!this.expansion||!this.context||!this.connections.length||this.pendingMailbox||this.connections.length>=this.expected)return false;
+  const now=Date.now(),missing=[...this.members.values()].filter(m=>validMember(m,now)&&!this.children.get(m.fingerprint)?.agent.active());
+  if(missing.some(m=>['mail','await-anchor'].includes(this.decision(m,now))))return false;
+  // Pure introductions use the live direct channels; no Redis poll while
+  // the mesh is settling. A bounded timer restores the normal fallback.
+  return this.pending>0||missing.length>0||[...this.routes.values()].some(r=>r.expiresAt>now&&!this.children.get(r.member.fingerprint)?.agent.active());
+ }
  note(text){this.activity=[{at:Date.now(),text},...this.activity].slice(0,30);this.onChange();}
  resetCounters(){this.archive=empty();for(const x of this.children.values())x.agent.resetCounters();}
  current(g=this.generation){return this.context!==null&&g===this.generation&&!this.controller?.signal.aborted;}
  sync(context){
   if(!context){this.stop();return;}
   if(this.context?.id===context.id&&this.context?.fingerprint===context.fingerprint)return;
-  this.stop();this.context=context;this.controller=new AbortController();this.nonce=sessionNonce();this.startedAt=Date.now();this.error='';this.discoveryEnabled=true;this.manualPause=false;this.discoveryMode='bootstrap';this.scanning=false;this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.activity=[];this.failures.clear();
+  this.stop();this.context=context;this.controller=new AbortController();this.nonce=sessionNonce();this.startedAt=Date.now();this.error='';this.discoveryEnabled=true;this.manualPause=false;this.discoveryMode='bootstrap';this.scanning=false;this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.activity=[];this.failures.clear();this.anchor=null;this.anchorAt=0;this.observedMembers.clear();
   this.update();void this.scan(this.generation);if(this.automatic)this.scheduleMesh(this.generation);
  }
  stop(){
   this.generation++;this.controller?.abort();clearTimeout(this.timer);clearTimeout(this.meshTimer);this.nextWake=0;this.context=null;this.scanning=false;
-  const children=[...this.children.values()];this.children.clear();this.members.clear();this.routes.clear();this.meshSeen.clear();this.failures.clear();
+  const children=[...this.children.values()];this.children.clear();this.members.clear();this.routes.clear();this.meshSeen.clear();this.failures.clear();this.anchor=null;this.anchorAt=0;this.observedMembers.clear();
   for(const x of children){add(this.archive,x.agent.stats);x.agent.stop();}
   this.mode='disconnected';this.state='idle';this.onChange();
  }
@@ -79,14 +108,19 @@ export class AgentMultiPeer{
   if(!this.current())return;
   const n=this.connections.length;
   for(const [fp,x] of this.children){if(x.agent.active()){this.failures.delete(fp);x.retryAt=0;}else if(x.agent.mode==='failed')this.markFailure(fp,x);}
-  if(this.automatic&&this.discoveryEnabled&&!this.scanning&&this.discoveryMode==='auto-paused'&&(n<this.expected||!n||this.pending)){clearTimeout(this.timer);this.discoveryMode='recovering';this.nextWake=Date.now()+1000;const g=this.generation;this.timer=setTimeout(()=>void this.scan(g),1000);}
+  if(this.automatic&&this.discoveryEnabled&&!this.scanning){
+   if(this.meshSettling&&(this.discoveryMode==='auto-paused'||this.discoveryMode==='recovering'||this.discoveryMode==='bootstrap'))this.schedule(this.generation);
+   else if(this.discoveryMode==='mesh-settling'&&!this.meshSettling){if(n>=this.expected&&!this.pending)this.schedule(this.generation);else this.wakeRecovery();}
+   else if(this.discoveryMode==='auto-paused'&&(n<this.expected||!n||this.pending))this.wakeRecovery();
+  }
   this.mode=n?'multi':this.error?'failed':'signaling';this.state=n?'ready':this.error?'unavailable':'discovering';this.onChange();
  }
+ wakeRecovery(){clearTimeout(this.timer);this.discoveryMode='recovering';this.nextWake=Date.now()+1000;const g=this.generation;this.timer=setTimeout(()=>void this.scan(g),1000);}
  schedule(g=this.generation){
   clearTimeout(this.timer);this.nextWake=0;
   if(!this.current(g)||!this.discoveryEnabled)return;
-  const plan=discoveryPlan({automatic:this.automatic,manual:this.manualPause,connected:this.connections.length,expected:this.expected,pending:this.pending,retryIn:this.retryIn,elapsed:Date.now()-this.startedAt,scans:this.scans,quiet:this.quiet,failed:this.failedScans});
-  if(this.discoveryMode!==plan.mode){this.discoveryMode=plan.mode;if(plan.mode==='auto-paused')this.note('Redis discovery automatically paused · all available peer links established');}
+  const plan=this.meshSettling?{mode:'mesh-settling',delay:45000}:discoveryPlan({automatic:this.automatic,manual:this.manualPause,connected:this.connections.length,expected:this.expected,pending:this.pending,retryIn:this.retryIn,elapsed:Date.now()-this.startedAt,scans:this.scans,quiet:this.quiet,failed:this.failedScans});
+  if(this.discoveryMode!==plan.mode){this.discoveryMode=plan.mode;if(plan.mode==='auto-paused')this.note('Redis discovery automatically paused · all available peer links established');else if(plan.mode==='mesh-settling')this.note('P2P expansion settling · Redis polling deferred');}
   if(!Number.isFinite(plan.delay))return;
   // Reserve rendezvous slots overlap across independent groups. Preserve at
   // least five minutes of quiet time; jitter avoids synchronized requests.
@@ -103,7 +137,8 @@ export class AgentMultiPeer{
   this.scanning=true;this.nextWake=0;if(this.discoveryMode==='auto-paused')this.note('Reserve Redis discovery · checking for new network groups');this.discoveryMode='scanning';
   try{
    await assertNetworkContext(this.db,this.context);
-   const wire=await signP2P(this.db,this.context,{room:this.room,session:this.nonce,kind:'presence'},()=>this.current(g));
+   const sdp=this.expansion?JSON.stringify({degree:this.connections.length,slots:Math.max(0,this.capacity-this.children.size),anchor:this.anchor}):'';
+   const wire=await signP2P(this.db,this.context,{room:this.room,session:this.nonce,kind:'presence',sdp},()=>this.current(g));
    if(!this.current(g))return;
    const response=await this.fetcher('/api/mindling/p2p-signal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal:this.controller.signal,body:JSON.stringify({room:this.room,op:'join',session:this.nonce,wire,...(this.automatic?{mailbox:true}:{})})});
    if(!response.ok)throw Error('Community discovery failed ('+response.status+')');
@@ -114,7 +149,7 @@ export class AgentMultiPeer{
    const self=data.members.find(m=>m.fingerprint===this.context.fingerprint&&m.session===this.nonce);
    if(!self)throw Error('Community membership changed');
    this.error='';this.scans++;const old=this.members;this.members=new Map(data.members.filter(m=>m.fingerprint!==self.fingerprint).map(m=>[m.fingerprint,m]));
-   const fresh=[...this.members].some(([fp,m])=>!sameMember(old.get(fp),m));this.quiet=fresh?0:this.quiet+1;
+   const fresh=[...this.members].some(([fp,m])=>!sameMember(old.get(fp),m));this.quiet=fresh?0:this.quiet+1;this.observeExpansion();
    if(this.automatic){if(!Array.isArray(data.packets)||data.packets.length>32)throw Error('Invalid signaling mailbox');for(const packet of data.packets){if(!this.current(g))return;try{await this.receiveMail(packet,g);}catch(e){this.note('Rejected signaling packet: '+String(e.message).slice(0,100));}}}
    if(this.discoveryEnabled)await this.reconcile(self,g);
    this.failedScans=this.connections.length||this.pending?0:this.failedScans+1;
@@ -139,7 +174,8 @@ export class AgentMultiPeer{
    // Only the deterministic offerer starts a new smart negotiation. The
    // answerer is started by the incoming signed offer, not blind polling.
    if(this.automatic&&descriptor.role!=='offer')continue;
-   if(this.automatic&&this.routes.get(m.fingerprint)?.expiresAt>Date.now()){await this.tryRoute(this.routes.get(m.fingerprint),g);if(this.children.has(m.fingerprint))continue;}
+   if(this.expansion){const action=this.decision(m);if(action==='mesh'){await this.tryRoute(this.routes.get(m.fingerprint),g);continue;}if(action!=='mail')continue;}
+   else if(this.automatic&&this.routes.get(m.fingerprint)?.expiresAt>Date.now()){await this.tryRoute(this.routes.get(m.fingerprint),g);if(this.children.has(m.fingerprint))continue;}
    this.createChild(m,descriptor);
   }
   this.update();
@@ -180,6 +216,7 @@ export class AgentMultiPeer{
   let child=this.children.get(source.fingerprint);
   if(kind==='offer'){
    if(child?.agent.active())return;
+   if(child?.via&&['signaling','authenticating'].includes(child.agent.mode))return;
    if(child&&sameMember(child.member,source)&&child.role==='answer'&&!child.via&&['signaling','authenticating'].includes(child.agent.mode)){
     // Replayed or conflicting offer cannot replace an ongoing answer.
     if(child.mailbox.get('read-offer')?.payload?.session!==p.session)return;
@@ -217,11 +254,13 @@ export class AgentMultiPeer{
     }catch{ /* independent peer failure; next cycle may retry */ }
    }
    for(const r of this.routes.values())if(this.current(g))await this.tryRoute(r,g);
+   if(this.expansion&&this.discoveryEnabled&&!this.scanning&&this.discoveryMode==='mesh-settling'&&!this.meshSettling){if(this.connections.length>=this.expected&&!this.pending)this.schedule(g);else this.wakeRecovery();}
   }catch(e){if(this.current(g))this.note('P2P discovery deferred: '+String(e.message).slice(0,100));}
   finally{if(this.current(g)){this.meshBusy=false;this.update();}}
  }
  async tryRoute(route,g){
   if(!this.current(g)||!this.automatic||route.expiresAt<=Date.now()||this.children.has(route.member.fingerprint)||this.children.size>=this.capacity||!this.children.get(route.via)?.agent.active())return;
+  const failure=this.failures.get(route.member.fingerprint);if(this.expansion&&failure?.session===route.member.session&&Date.now()-failure.at<EXPANSION_GRACE)return;
   const descriptor=await pairDescriptor(this.room,this.own,route.member);
   if(!this.current(g)||descriptor.role!=='offer'||this.children.has(route.member.fingerprint))return;
   if(this.createChild(route.member,descriptor,route))this.note('Connecting to '+route.member.id+' through P2P introduction · no Redis');
@@ -240,6 +279,8 @@ export class AgentMultiPeer{
     if(child){if(['failed','disconnected'].includes(child.agent.mode)&&(!sameMember(child.member,m)||child.retryAt<=Date.now())){this.children.delete(m.fingerprint);add(this.archive,child.agent.stats);child.agent.stop();}else continue;}
     if(this.routes.size>=128&&!this.routes.has(m.fingerprint))continue;
     const existing=this.routes.get(m.fingerprint);const route={member:directMember(m),via:link.peer.fingerprint,expiresAt:p.expiresAt};this.routes.set(m.fingerprint,route);
+    // Introductions arriving while a Redis reserve scan is deferred may
+    // immediately create the P2P child without an additional server call.
     if(!existing||!sameMember(existing.member,m))this.note(neighbor.member.id+' introduced '+m.id+' via P2P');
     await this.tryRoute(route,g);
    }
