@@ -224,7 +224,7 @@ export class AgentP2P {
   if(this.inventory&&this.active())await this.inventory.tick();
   if(this.transcript.length===3&&this.active()){
    await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:'sandbox',signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
-    ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory)}:{}),
+    ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory),reviewDeferred:true}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id);this.onKnowledge(event);}}});

@@ -71,7 +71,7 @@ export class AgentMultiPeer{
   if(this.connections.length||this.pending)return;
   const existing=this.anchor&&this.members.get(this.anchor.fingerprint);
   if(this.anchor&&sameAnchor(this.anchor,existing)&&now-this.anchorAt<EXPANSION_GRACE)return;
-  const candidate=chooseAnchor([...this.members.values()],this.context.fingerprint);
+  const candidate=chooseAnchor([...this.members.values()].filter(x=>!sameAnchor(this.anchor,x)&&!(this.failures.get(x.fingerprint)?.session===x.session&&now-this.failures.get(x.fingerprint).at<EXPANSION_GRACE)),this.context.fingerprint);
   if(candidate){this.anchor=membership(candidate);this.anchorAt=now;this.note('Expansion anchor selected: '+candidate.id+' · prefer one Redis bridge');}
   else if(this.anchor&&now-this.anchorAt>=EXPANSION_GRACE){this.anchor=null;this.anchorAt=0;}
  }

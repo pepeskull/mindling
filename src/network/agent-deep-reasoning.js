@@ -2,6 +2,7 @@
 // Lexical relationships are clues, not factual entailment or truth.
 import {sha384} from '../identity/qdna-crypto.js';
 import {contentId} from './agent-knowledge-inventory.js';
+import {verifiedReviewEvidence,localReviewRows} from './agent-review-evidence.js';
 import {themeFor,ownsQuestion,exactEvidence} from './agent-collaborative-reasoning.js';
 export const DEEP_STAGES=['question','analysis','hypothesis','challenge','review','acknowledge'];
 export const DEEP_LIMIT=64;
@@ -47,7 +48,15 @@ export async function validateDeep(p){
  return canonical;
 }
 const current=m=>m&&!m.supersededBy&&m.intelligence?.current!==false&&(m.networkShareable===true||Boolean(m.exchangeOrigin));
-export function hasEvidence(mind,p){return p.evidence.every(e=>exactEvidence(mind,e)&&mind.memories.some(m=>current(m)&&m.concept===e.concept&&m.content===e.content));}
+const exactCanonical=(mind,e)=>exactEvidence(mind,e)&&mind.memories.some(m=>current(m)&&m.concept===e.concept&&m.content===e.content);
+export function hasEvidence(mind,p,peer){const review=peer?localReviewRows(mind,peer):[];return p.evidence.every(e=>exactCanonical(mind,e)||review.some(r=>r.concept===e.concept&&r.content===e.content));}
+export async function verifyDiscussionEvidence(mind,p,peer,own){if(!hasEvidence(mind,p,peer))return false;if(p.evidence.every(e=>exactCanonical(mind,e)))return true;const review=await verifiedReviewEvidence(mind,peer,own);return p.evidence.every(e=>exactCanonical(mind,e)||review.some(r=>r.concept===e.concept&&r.content===e.content));}
+export async function sharedEvidence(mind,peer,own,remoteIds){
+ if(!remoteIds)return [];
+ const shared=[];for(const m of [...mind.memories.filter(current),...await verifiedReviewEvidence(mind,peer,own)].slice(0,164)){
+  const e={concept:m.concept,content:m.content};if(!valid(e)||shared.some(n=>n.e.content===e.content))continue;const id=await contentId(e.content);if(remoteIds.has(id))shared.push({e,id,at:m.createdAt||0});
+ }return shared;
+}
 export function parentMatches(threads,p){
  if(!p.parent)return p.evidence.length===2;
  const prior=threads[p.parent];
@@ -57,15 +66,13 @@ export async function nextDeepQuestion(mind,peer,own,relationship,remoteIds){
  if(!remoteIds)return null;
  const threads=relationship.deepThreads||{};
  if(Object.keys(threads).length>=DEEP_LIMIT||Object.values(threads).some(t=>!t.complete&&!t.archived))return null;
- const shared=[];
- for(const m of mind.memories.filter(current).slice(0,100)){
-  const e={concept:m.concept,content:m.content};if(valid(e)&&remoteIds.has(await contentId(e.content))&&!shared.some(n=>n.content===e.content))shared.push(e);
- }
+ const entries=await sharedEvidence(mind,peer,own,remoteIds),shared=entries.map(x=>x.e);
  const candidates=[];
  // Reopen a reviewed pair only when a distinct related third item is present.
  for(const t of Object.values(threads)){
   if(!t.complete||t.last.evidence.length!==2)continue;
-  for(const e of shared){
+  for(const {e,id,at} of entries){
+   if(Array.isArray(t.baselineShared)?t.baselineShared.includes(id):at<=t.at)continue;
    if(t.last.evidence.some(x=>x.content===e.content)||!t.last.evidence.some(x=>relationFor(x,e)))continue;
    const items=[...t.last.evidence,e];if(relationOf(order(items)))candidates.push({items,parent:t.last.key,score:120+(relationOf(order(items)).type==='possible-conflict'?50:0)});
   }

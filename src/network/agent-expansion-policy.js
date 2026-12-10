@@ -2,12 +2,12 @@
 const HEX96=/^[a-f0-9]{96}$/,HEX32=/^[a-f0-9]{32}$/;
 export const EXPANSION_GRACE=90000;
 export function validExpansion(h){
- return !!h&&Object.keys(h).join(',')==='degree,slots,anchor'&&Number.isInteger(h.degree)&&h.degree>=0&&h.degree<=16&&Number.isInteger(h.slots)&&h.slots>=0&&h.slots<=16&&h.degree+h.slots<=16&&(h.anchor===null||h.anchor&&Object.keys(h.anchor).join(',')==='fingerprint,session'&&typeof h.anchor.fingerprint==='string'&&HEX96.test(h.anchor.fingerprint)&&typeof h.anchor.session==='string'&&HEX32.test(h.anchor.session));
+ return !!h&&Object.keys(h).sort().join(',')==='anchor,degree,slots'&&Number.isInteger(h.degree)&&h.degree>=0&&h.degree<=16&&Number.isInteger(h.slots)&&h.slots>=0&&h.slots<=16&&h.degree+h.slots<=16&&(h.anchor===null||h.anchor&&Object.keys(h.anchor).sort().join(',')==='fingerprint,session'&&typeof h.anchor.fingerprint==='string'&&HEX96.test(h.anchor.fingerprint)&&typeof h.anchor.session==='string'&&HEX32.test(h.anchor.session));
 }
 export function parseExpansion(s){
  if(s==='')return null;
  if(typeof s!=='string'||s.length>512)throw Error('Invalid expansion hint');
- const h=JSON.parse(s);if(!validExpansion(h)||JSON.stringify(h)!==s)throw Error('Invalid expansion hint');return h;
+ const h=JSON.parse(s);if(!validExpansion(h)||JSON.stringify({degree:h.degree,slots:h.slots,anchor:h.anchor===null?null:{fingerprint:h.anchor.fingerprint,session:h.anchor.session}})!==s)throw Error('Invalid expansion hint');return h;
 }
 export const membership=(m)=>({fingerprint:m.fingerprint,session:m.session});
 export const sameAnchor=(a,b)=>a&&b&&a.fingerprint===b.fingerprint&&a.session===b.session;

@@ -1,22 +1,24 @@
 // Durable six-turn investigations, signed again on retry/reconnect. Stable
 // per-thread IDs make duplicate delivery idempotent. No canonical memories
 // are written by this module; a review is an explicitly unverified hypothesis.
-import {deepTurn,validateDeep,hasEvidence,parentMatches,nextDeepQuestion,deepText,DEEP_LIMIT,DEEP_STAGES} from './agent-deep-reasoning.js';
+import {deepTurn,validateDeep,hasEvidence,verifyDiscussionEvidence,sharedEvidence,parentMatches,nextDeepQuestion,deepText,DEEP_LIMIT,DEEP_STAGES} from './agent-deep-reasoning.js';
 import {ownsQuestion} from './agent-collaborative-reasoning.js';
 const RETRY=30000,ABANDON=86400000;
 export class DeepDialogue{
  constructor(session){this.session=session;this.link=session.link;}
  async relationship(){return (await this.session.mind()).networkRelationships[this.link.peer.fingerprint];}
  async record(p,wire,direction){
-  let added=false;
+  let added=false;const l=this.link;
+  const snapshot=await this.session.mind();if(!await verifyDiscussionEvidence(snapshot,p,l.peer.fingerprint,l.context.fingerprint))return false;
+  const baselineShared=p.kind==='acknowledge'?(await sharedEvidence(snapshot,l.peer.fingerprint,l.context.fingerprint,l.inventory?.remote)).map(x=>x.id):null;
   await this.session.change((m,r)=>{
    const threads=r.deepThreads||(r.deepThreads={}),prior=threads[p.key];
    if(prior?.last.id===p.id)return;
    if(p.step===0){if(prior||Object.keys(threads).length>=DEEP_LIMIT||!parentMatches(threads,p))return;}
-   else if(!prior||prior.complete||prior.last.id!==p.replyTo||prior.last.step!==p.step-1||prior.direction===direction)return;
-   if(!hasEvidence(m,p))return;
+   else if(!prior||prior.complete||prior.archived||prior.last.id!==p.replyTo||prior.last.step!==p.step-1||prior.direction===direction)return;
+   if(!hasEvidence(m,p,l.peer.fingerprint))return;
    const complete=p.step===DEEP_STAGES.length-1,at=Date.now();
-   threads[p.key]={last:p,direction,complete,at,startedAt:prior?.startedAt||at,archived:false};
+   threads[p.key]={last:p,direction,complete,at,startedAt:prior?.startedAt||at,archived:false,...(baselineShared?{baselineShared}:{})};
    if(p.kind!=='acknowledge')r.events=[{id:p.id,kind:p.kind,at,direction,text:deepText(p),wire},...r.events].slice(0,30);
    if(p.kind==='review'&&!r.hypotheses.some(h=>h.key===p.key))r.hypotheses.push({key:p.key,parent:p.parent,text:deepText(p),left:p.evidence[0],right:p.evidence[1],evidence:p.evidence,status:'unverified-hypothesis',assessment:p.relation.type,at,wire});
    added=true;
@@ -45,7 +47,7 @@ export class DeepDialogue{
   const l=this.link,p=await validateDeep(raw);
   if(!this.session.active(generation))return;
   const mind=await this.session.mind(),r=mind.networkRelationships[l.peer.fingerprint],threads=r.deepThreads||{},prior=threads[p.key];
-  if(!hasEvidence(mind,p))return;
+  if(!await verifyDiscussionEvidence(mind,p,l.peer.fingerprint,l.context.fingerprint))return;
   if(p.kind==='question'&&(!ownsQuestion(p.key,l.peer.fingerprint,l.context.fingerprint)||!parentMatches(threads,p)))return;
   if(prior&&prior.last.step===p.step+1&&prior.last.replyTo===p.id&&prior.direction==='outgoing'){
    // Previous incoming turn was delivered again; retransmit its response.
@@ -63,7 +65,7 @@ export class DeepDialogue{
   const l=this.link,mind=await this.session.mind(),r=mind.networkRelationships[l.peer.fingerprint],threads=r.deepThreads||{},now=Date.now();
   const open=Object.values(threads).filter(t=>!t.complete&&!t.archived);
   for(const t of open){
-   if(!hasEvidence(mind,t.last)||now-t.startedAt>ABANDON){
+   if(!await verifyDiscussionEvidence(mind,t.last,l.peer.fingerprint,l.context.fingerprint)||now-t.startedAt>ABANDON){
     await this.session.change((m,x)=>{const entry=x.deepThreads?.[t.last.key];if(entry&&!entry.complete)entry.archived=true;});continue;
    }
    if(t.direction==='incoming')await this.send(await deepTurn(t.last.evidence,t.last.parent,t.last.step+1));
