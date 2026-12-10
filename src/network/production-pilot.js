@@ -7,6 +7,7 @@ import {assignCategory} from '../semantic/memory-intelligence.js';
 import {recordPathwayLearning} from '../pathways/pathways.js';
 import {energyCapacityForStage,setEnergyStage} from '../economy/energy.js';
 import {AgentMultiPeer} from './agent-multi-peer.js';
+import {NetworkMeter} from './agent-network-meter.js';
 export const PILOT_ROOM='production-pilot-v449';
 const profiles=[
  [['Gaming','Developer','Analyst'],[.7,.35,.3]],
@@ -125,5 +126,5 @@ export async function authorizePilot(token,fetcher=globalThis.fetch){
  if(!response.ok||!(await response.json()).authorized)throw Error('Production pilot authorization failed.');
 }
 export function createPilotTransport(db,onChange,{token,onKnowledge,fetcher=globalThis.fetch}){
- return new AgentMultiPeer(db,onChange,{room:PILOT_ROOM,scope:'pilot',capacity:Math.min(16,navigator.deviceMemory&&navigator.deviceMemory<=2?4:navigator.hardwareConcurrency>=12&&navigator.deviceMemory>=8?16:9),fetcher:(url,opts)=>fetcher(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token,'X-Mindling-Network':'production-pilot'}}),onKnowledge});
+ const meter=new NetworkMeter();const transport=new AgentMultiPeer(db,onChange,{room:PILOT_ROOM,scope:'pilot',capacity:Math.min(16,navigator.deviceMemory&&navigator.deviceMemory<=2?4:navigator.hardwareConcurrency>=12&&navigator.deviceMemory>=8?16:9),fetcher:(url,opts)=>meter.measure('p2p-signal',opts.body,()=>fetcher(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token,'X-Mindling-Network':'production-pilot'}})),onKnowledge});transport.meter=meter;return transport;
 }

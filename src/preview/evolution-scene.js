@@ -8,8 +8,14 @@ import { previewFraming, morphologyRadius } from '../renderer/scene-framing.js';
 const COLORS = [0x9bd5c5, 0x7daebe, 0xb7c9de, 0x9abfcb, 0xc0b3d2, 0x9bd1ba];
 export const REMOTE_SCALE = .32;
 export const REMOTE_CENTERS = [[-3.05, .45, 0], [2.85, 1.15, -.4], [2.65, -1.4, .2]];
-const MAX_SEGMENTS = BUDGET.edges * BUDGET.curveSteps + BUDGET.neurons * 18 + BUDGET.remoteBrains * BUDGET.remoteSegments;
-const MAX_NODES = BUDGET.neurons + BUDGET.remoteBrains * BUDGET.remoteNeurons;
+export function remoteCentersForCount(count){
+  const n=Math.max(0,Math.min(BUDGET.liveRemoteBrains,count));
+  if(n<=3)return REMOTE_CENTERS.slice(0,n).map(p=>[...p]);
+  const radius=Math.max(3.2,1.08/Math.sin(Math.PI/n));
+  return Array.from({length:n},(_,i)=>{const a=Math.PI/2+2*Math.PI*i/n;return [radius*Math.cos(a),radius*Math.sin(a),.16*Math.sin(a*2)];});
+}
+const MAX_SEGMENTS = BUDGET.edges * BUDGET.curveSteps + BUDGET.neurons * 18 + BUDGET.liveRemoteBrains * BUDGET.remoteSegments;
+const MAX_NODES = BUDGET.neurons + BUDGET.liveRemoteBrains * BUDGET.remoteNeurons;
 
 function curve(out, offset, ax, ay, az, bx, by, bz, t, bend) {
   const arc = 4 * t * (1 - t);
@@ -24,12 +30,18 @@ export class RenderBuffers {
   radii = new Float32Array(MAX_NODES);
   regions = new Uint8Array(MAX_NODES);
   lines = new Float32Array(MAX_SEGMENTS * 6);
-  networkLines = new Float32Array(3 * 32 * 6);
+  networkLines = new Float32Array(BUDGET.liveRemoteBrains * 32 * 6);
   pulses = new Float32Array(BUDGET.impulses * 3);
   pulseCount = 0; segmentCount = 0; networkCount = 0;
   identities=new BrainIdentities();
   remote=REMOTE_CENTERS.map(center=>({center}));
   focusedId=null;
+  setRemoteLayout(count){
+    const n=Math.max(BUDGET.remoteBrains,Math.min(BUDGET.liveRemoteBrains,count));
+    if(this.remote.length===n)return;
+    this.remote=remoteCentersForCount(n).map(center=>({center}));
+    this.radii.fill(0,BUDGET.neurons);
+  }
   scratch = new Float32Array(6);
 
   rebuild(morph) {
@@ -88,7 +100,7 @@ export class RenderBuffers {
       center[0]+(lines[k]+(lines[k+3]-lines[k])*visibility)*scale,center[1]+(lines[k+1]+(lines[k+4]-lines[k+1])*visibility)*scale,center[2]+(lines[k+2]+(lines[k+5]-lines[k+2])*visibility)*scale);
   }
   animate(morph, network, elapsed, reduced, hideCenter = false) {
-    this.pulseCount=0;this.networkCount=0;
+    this.pulseCount=0;this.networkCount=0;this.setRemoteLayout(network.peers.length);
     const focused=this.focusedId?this.identities.get(this.focusedId):null;
     if(focused){this.segmentCount=0;this.radii.fill(0,0,BUDGET.neurons);this.writeBrain(focused,0,[0,0,0],1,1,elapsed,reduced);}
     if(hideCenter&&!focused){this.segmentCount=0;this.radii.fill(0,0,BUDGET.neurons);}
@@ -98,8 +110,8 @@ export class RenderBuffers {
       curve(this.pulses,this.pulseCount++*3,this.positions[k],this.positions[k+1],this.positions[k+2],this.positions[j],this.positions[j+1],this.positions[j+2],(elapsed/3+i/7)%1,bend??(.13+(a%4)*.055));
     }
     this.remote.forEach(({center},index)=>{
-      const peer=network.peers[index],visibility=morph.stage===7&&peer.stage===7?peer.visibility*network.fade:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
-      if(!peer.id||!visibility){this.radii.fill(0,start,start+BUDGET.remoteNeurons);return;}
+      const peer=network.peers[index],visibility=morph.stage===7&&peer?.stage===7?peer.visibility*network.fade:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
+      if(!peer?.id||!visibility){this.radii.fill(0,start,start+BUDGET.remoteNeurons);return;}
       this.writeBrain(this.identities.get(peer.id),start,center,REMOTE_SCALE,visibility,elapsed,reduced);
       const length=peer.link*network.fade;
       for(let s=0;s<32&&length>0;s++){const k=this.networkCount++*6;curve(this.networkLines,k,0,0,0,...center,s/32*length,.7);curve(this.networkLines,k+3,0,0,0,...center,(s+1)/32*length,.7);}
@@ -276,7 +288,8 @@ export class EvolutionScene {
     const framing = this.width < this.height ? Math.min(1, this.width / this.height * 1.3) : 1;
     this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
     const shift=new this.three.Vector3(...this.focus).applyEuler(this.root.rotation).multiplyScalar(-this.root.scale.x);this.root.position.copy(shift);
-    for (let i = 0; i < MAX_NODES; i++) {
+    this.soma.count=BUDGET.neurons+b.remote.length*BUDGET.remoteNeurons;
+    for (let i = 0; i < this.soma.count; i++) {
       this.matrix.position.fromArray(b.positions, i * 3); this.matrix.scale.setScalar(b.radii[i]); this.matrix.updateMatrix(); this.soma.setMatrixAt(i, this.matrix.matrix);
       this.color.setHex(COLORS[b.regions[i]]); this.soma.setColorAt(i, this.color);
     }
@@ -298,8 +311,9 @@ export class EvolutionScene {
     return scale;
   }
   updateFraming(network) {
-    const networkWeight=network ? smooth(network.elapsed/1.2)*network.fade : 0;
-    const radius=this.framingRadius+(4.2-this.framingRadius)*networkWeight;
+    const networkWeight=network ? (network.liveMode?1:smooth(network.elapsed/1.2))*network.fade : 0;
+    const remoteRadius=Math.max(4.2,...this.buffers.remote.map(p=>Math.hypot(...p.center)+1.2));
+    const radius=this.framingRadius+(remoteRadius-this.framingRadius)*networkWeight;
     this.framing=previewFraming(this.width,this.height,(document.querySelector('#app')?.clientHeight||this.height),radius,this.interaction.zoom,{allowZoomOverflow:this.allowZoomOverflow});
     if(this.three){this.camera.left=-this.width/(2*this.framing.unit);this.camera.right=-this.camera.left;this.camera.top=this.height/(2*this.framing.unit);this.camera.bottom=-this.camera.top;this.camera.updateProjectionMatrix();}
   }
@@ -348,12 +362,14 @@ export class EvolutionScene {
     })?.id || null;
   }
   updateLabels(peers) {
-    this.labelPeers=peers;
-    if (!this.labels) this.labels = Array.from({length:BUDGET.remoteBrains},(_,index) => {
+    this.labelPeers=peers;this.buffers.setRemoteLayout(peers.length);
+    this.labels ||= [];
+    while(this.labels.length>this.buffers.remote.length)this.labels.pop().remove();
+    while(this.labels.length<this.buffers.remote.length){const index=this.labels.length;
       const label=document.createElement('button');label.type='button';label.className='preview-peer-label';
       label.addEventListener('click',event=>{event.stopPropagation();const peer=this.labelPeers[index];if(peer?.connected)this.onVisit?.(peer.id);});
-      label.hidden=true;this.host.append(label);return label;
-    });
+      label.hidden=true;this.host.append(label);this.labels.push(label);
+    }
     const placed=[];
     this.labels.forEach((label,index)=>{
       const peer=peers[index];

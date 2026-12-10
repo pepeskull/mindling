@@ -117,7 +117,7 @@ export class AgentMultiPeer{
  resetCounters(){this.archive=empty();for(const x of this.children.values())x.agent.resetCounters();}
  current(g=this.generation){return this.context!==null&&g===this.generation&&!this.controller?.signal.aborted;}
  sync(context){
-  if(!context){this.stop();return;}
+  if(!context){if(this.context||this.children.size)this.stop();return;}
   if(this.context?.id===context.id&&this.context?.fingerprint===context.fingerprint)return;
   this.stop();this.context=context;this.controller=new AbortController();this.nonce=sessionNonce();this.startedAt=Date.now();this.error='';this.discoveryEnabled=true;this.manualPause=false;this.discoveryMode='bootstrap';this.scanning=false;this.scans=0;this.quiet=0;this.failedScans=0;this.meshBusy=false;this.activity=[];this.failures.clear();this.anchor=null;this.anchorAt=0;this.observedMembers.clear();
   this.update();void this.scan(this.generation);if(this.automatic)this.scheduleMesh(this.generation);
