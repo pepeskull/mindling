@@ -63,6 +63,7 @@ with sync_playwright() as p:
     page.set_viewport_size({'width':1280,'height':820})
     page.evaluate("view.focus(view.selected);view.draw()")
     expect(card).to_be_visible()
+    assert page.evaluate('''()=>{const c=view.originCard.getBoundingClientRect(),s=view.stage.getBoundingClientRect();return view.layout.nodes.filter(n=>n.kind==='area').every(n=>{const x=s.left+n.x*view.zoom+view.pan.x,y=s.top+n.y*view.zoom+view.pan.y,r=n.r*view.zoom;return c.right<=x-r||c.left>=x+r||c.bottom<=y-r||c.top>=y+r;});}''')
     page.locator('.knowledge-explore').screenshot(path=str(OUT/'compact.png'))
     # A bad proof cannot display a green check. Use a changed hash to force the
     # existing graph signature to rebuild, then reselect the real memory.
