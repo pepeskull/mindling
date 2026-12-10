@@ -11,6 +11,7 @@ test('origin card stays attached on both sides and avoids toolbar',()=>{
   const p=originCardPosition({...viewport,x,y});
   assert.equal(p.side,side);assert.ok(p.left>=10&&p.left+280<=790);assert.ok(p.top>=10&&p.top+62<=434);assert.match(p.path,/^M .* L .* L /);
  }
+ const narrow=originCardPosition({...viewport,width:628,height:675,x:314,y:377,cardWidth:306,obstacles:[{left:145,right:220,top:260,bottom:345,weight:4}]});assert.equal(narrow.side,'below');
  assert.equal(originCardPosition({...viewport,x:-1,y:0}),null);
  assert.equal(originCardPosition({...viewport,width:200,x:100,y:100}),null);
 });

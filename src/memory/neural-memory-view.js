@@ -166,7 +166,8 @@ export class NeuralMemoryView {
     if(this.originCard.dataset.key!==key){this.originCard.dataset.key=key;this.originCard.querySelector('[data-origin-sender]').textContent=sender;this.originCard.querySelector('[data-origin-status]').textContent=status.label;this.originCard.querySelector('.memory-origin-status').dataset.tone=status.tone;}
     this.originCard.hidden=false;
     const size=this.originCard.getBoundingClientRect(),tools=this.root.querySelector('.graph-view-tools');
-    const place=originCardPosition({x,y,r:learnedRadius(node,this.zoom),width:w,height:h,cardWidth:size.width,cardHeight:size.height,bottomInset:tools.offsetHeight+28});
+    const obstacles=this.layout.nodes.filter(n=>n.id!==node.id&&(n.kind==='area'||n.kind==='topic')).map(n=>{const cx=n.x*this.zoom+this.pan.x,cy=n.y*this.zoom+this.pan.y,r=n.r*this.zoom+5;return {left:cx-r,right:cx+r,top:cy-r,bottom:cy+r+18,weight:n.kind==='area'?4:1};});
+    const place=originCardPosition({x,y,r:learnedRadius(node,this.zoom),width:w,height:h,cardWidth:size.width,cardHeight:size.height,bottomInset:tools.offsetHeight+28,obstacles});
     if(!place){this.hideOriginCard();return;}
     this.originCard.style.left=place.left+'px';this.originCard.style.top=place.top+'px';this.originLeader.setAttribute('viewBox','0 0 '+w+' '+h);this.originLeader.querySelector('path').setAttribute('d',place.path);this.originLeader.removeAttribute('hidden');
   }

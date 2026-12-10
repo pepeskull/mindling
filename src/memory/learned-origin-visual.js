@@ -22,15 +22,26 @@ export function drawLearnedNode(ctx,node,zoom,lit=false){
  }else{ctx.fillStyle='#b9ffeb';ctx.beginPath();ctx.arc(0,0,Math.max(1,r*.25),0,Math.PI*2);ctx.fill();}
  ctx.restore();
 }
-export function originCardPosition({x,y,r,width,height,cardWidth,cardHeight,bottomInset=66}){
+export function originCardPosition({x,y,r,width,height,cardWidth,cardHeight,bottomInset=66,obstacles=[]}){
  const pad=10,gap=32,bottom=Math.max(pad,height-bottomInset-cardHeight);
  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(Math.max(lo,hi),n));
  if(x<0||y<0||x>width||y>height||width<cardWidth+2*pad||height<cardHeight+bottomInset+pad)return null;
- let left,top,side;
- if(x+r+gap+cardWidth<=width-pad){left=x+r+gap;top=clamp(y-cardHeight*.72,pad,bottom);side='right';}
- else if(x-r-gap-cardWidth>=pad){left=x-r-gap-cardWidth;top=clamp(y-cardHeight*.72,pad,bottom);side='left';}
- else{left=clamp(x-cardWidth/2,pad,width-cardWidth-pad);const above=y-r-gap-cardHeight;side=above>=pad?'above':'below';top=clamp(side==='above'?above:y+r+gap,pad,bottom);}
- if(x+r+4>left&&x-r-4<left+cardWidth&&y+r+4>top&&y-r-4<top+cardHeight)return null;
+ const choices=[];
+ const add=(left,top,side)=>{
+  if(left<pad||left+cardWidth>width-pad)return;
+  top=clamp(top,pad,bottom);
+  if(x+r+4>left&&x-r-4<left+cardWidth&&y+r+4>top&&y-r-4<top+cardHeight)return;
+  const overlap=obstacles.reduce((sum,o)=>sum+Math.max(0,Math.min(left+cardWidth,o.right)-Math.max(left,o.left))*Math.max(0,Math.min(top+cardHeight,o.bottom)-Math.max(top,o.top))*(o.weight||1),0);
+  choices.push({left,top,side,overlap});
+ };
+ add(x+r+gap,y-cardHeight*.72,'right');
+ add(x-r-gap-cardWidth,y-cardHeight*.72,'left');
+ const centered=clamp(x-cardWidth/2,pad,width-cardWidth-pad);
+ if(y-r-gap-cardHeight>=pad)add(centered,y-r-gap-cardHeight,'above');
+ if(y+r+gap<=bottom)add(centered,y+r+gap,'below');
+ choices.sort((a,b)=>a.overlap-b.overlap);
+ if(!choices.length)return null;
+ const {left,top,side}=choices[0];
  const end=side==='right'?[left,top+cardHeight/2]:side==='left'?[left+cardWidth,top+cardHeight/2]:[clamp(x,left+10,left+cardWidth-10),side==='above'?top+cardHeight:top];
  const dx=end[0]-x,dy=end[1]-y,len=Math.hypot(dx,dy)||1;
  const start=[x+dx/len*r,y+dy/len*r],bend=side==='right'?[end[0]-12,end[1]]:side==='left'?[end[0]+12,end[1]]:[end[0],end[1]+(side==='above'?12:-12)];
