@@ -11,7 +11,7 @@ export const STAGES = Object.freeze([
   ["Autonomous Mind", 196, "An intricate, connected internal architecture."],
   ["Agent Mind", 240, "A developed mind. Explore simulated neural exchange."]
 ].map(([name, count, description], index) => Object.freeze({ number: index + 1, name, count, description })));
-export const BUDGET = Object.freeze({ neurons: 240, edges: 960, remoteBrains: 3, remoteNeurons: 240, remoteSegments: 2048, impulses: 30, curveSteps: 8 });
+export const BUDGET = Object.freeze({ neurons: 240, edges: 960, remoteBrains: 3, liveRemoteBrains: 16, remoteNeurons: 240, remoteSegments: 2048, impulses: 64, curveSteps: 8 });
 export const AMELIA_STATUS = "PENDING AUTHORIZATION";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -75,12 +75,12 @@ export class NetworkSimulation {
   }
   setLivePeers(stage,nodes,now=Date.now()) {
     this.liveMode=true;this.ownerStage=stage;this.stopping=false;
-    const live=stage===7?nodes.filter(p=>eligible(p)&&p.expiresAt>now).slice(0,BUDGET.remoteBrains):[];
+    const live=stage===7?nodes.filter(p=>eligible(p)&&p.expiresAt>now).slice(0,BUDGET.liveRemoteBrains):[];
     const key=live.map(p=>p.id).join('|');
-    const changed=this.liveKey!==key||this.peers.some((p,i)=>p.id!==(live[i]?.id??null));
+    const changed=this.liveKey!==key||this.peers.length!==Math.max(BUDGET.remoteBrains,live.length)||this.peers.some((p,i)=>p.id!==(live[i]?.id??null));
     if(changed){
       this.liveKey=key;
-      this.peers=Array.from({length:BUDGET.remoteBrains},(_,i)=>({...live[i]||{id:null,stage:null},state:live[i]?'CONNECTED':'DISCONNECTED',visibility:live[i]?1:0,link:live[i]?1:0,outgoing:-1,incoming:-1,reaction:0}));
+      this.peers=Array.from({length:Math.max(BUDGET.remoteBrains,live.length)},(_,i)=>({...live[i]||{id:null,stage:null},state:live[i]?'CONNECTED':'DISCONNECTED',visibility:live[i]?1:0,link:live[i]?1:0,outgoing:-1,incoming:-1,reaction:0}));
     }else live.forEach((p,i)=>{this.peers[i].expiresAt=p.expiresAt;});
     this.state=live.length?'CONNECTED':'DISCONNECTED';this.fade=live.length?1:0;
   }

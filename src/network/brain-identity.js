@@ -20,6 +20,6 @@ export function createBrainIdentity(id){
 }
 export class BrainIdentities {
   cache=new Map();
-  get(id){if(!this.cache.has(id)){if(this.cache.size>=12)throw Error('Public brain rendering budget exceeded');this.cache.set(id,createBrainIdentity(id));}return this.cache.get(id);}
+  get(id){if(!this.cache.has(id)){if(this.cache.size>=32)this.cache.delete(this.cache.keys().next().value);this.cache.set(id,createBrainIdentity(id));}return this.cache.get(id);}
   clear(){this.cache.clear();}
 }

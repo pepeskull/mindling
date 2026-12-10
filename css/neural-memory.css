@@ -249,3 +249,5 @@
 .seal-revision-copy{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--text-primary)}
 
 .seal-info>summary svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+.memory-origin-legend{display:grid;gap:7px;justify-items:start;flex-shrink:0}.learned-memory-tag i{width:7px;height:7px;background:transparent;border:1px solid #52e5c2;box-shadow:0 0 5px #52e5c288}.learned-memory-tag{color:#91d9c8}@media(max-width:480px){.memory-origin-legend{gap:4px}.memory-origin-legend .local-memory-tag{font-size:6px;letter-spacing:.04em}}
