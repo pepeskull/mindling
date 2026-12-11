@@ -286,10 +286,11 @@ export class EvolutionScene {
       // Original perspective/canvas framing was designed for three peers.
       const radius=Math.max(2,...this.buffers.remote.filter((_,i)=>network.peers[i]?.id).map(p=>Math.hypot(...p.center)+.8));
       const portrait=this.width<this.height?Math.min(1,this.width/this.height*1.3):1;
-      if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;this.liveFit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*this.interaction.zoom*portrait));}
-      else{const base=Math.min(this.width/7.8,this.height/5.3)*this.interaction.zoom;this.liveFit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
+      if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;this.liveFit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*portrait));}
+      else{const base=Math.min(this.width/7.8,this.height/5.3);this.liveFit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
     }
     if (this.three) this.renderThree(elapsed, network, appearance); else this.renderCanvas(elapsed, network);
+    this.remoteProjectionCache=new Map();this.overlayRect=null;
   }
   renderThree(elapsed, network, appearance) {
     this.claimRenderer();
@@ -298,7 +299,7 @@ export class EvolutionScene {
     const framing = this.width < this.height ? Math.min(1, this.width / this.height * 1.3) : 1;
     this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing*(this.liveFit||1)) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
     const shift=new this.three.Vector3(...this.focus).applyEuler(this.root.rotation).multiplyScalar(-this.root.scale.x);this.root.position.copy(shift);
-    this.soma.count=BUDGET.neurons+b.remote.length*BUDGET.remoteNeurons;
+    let last=network.peers.length;while(last>0&&!network.peers[last-1]?.id)last--;this.soma.count=BUDGET.neurons+Math.min(last,b.remote.length)*BUDGET.remoteNeurons;
     for (let i = 0; i < this.soma.count; i++) {
       this.matrix.position.fromArray(b.positions, i * 3); this.matrix.scale.setScalar(b.radii[i]); this.matrix.updateMatrix(); this.soma.setMatrixAt(i, this.matrix.matrix);
       this.color.setHex(COLORS[b.regions[i]]); this.soma.setColorAt(i, this.color);
@@ -352,6 +353,7 @@ export class EvolutionScene {
     return {x,y:y-Math.min(this.height*.19,95),visible};
   }
   projectRemote(index) {
+    const cached=this.remoteProjectionCache?.get(index);if(cached)return cached;
     const remote = this.buffers.remote[index], point = new Float32Array(2);
     const project = position => {
       if (this.three) {
@@ -366,11 +368,11 @@ export class EvolutionScene {
       const k = (BUDGET.neurons + index * BUDGET.remoteNeurons + i) * 3;
       top = Math.min(top, project(this.buffers.positions.subarray(k, k + 3)).y);
     }
-    return { x: center.x, y: top - 9,centerY:center.y,radius:Math.max(18,center.y-top), visible: center.visible };
+    const result={x:center.x,y:top-9,centerY:center.y,radius:Math.max(18,center.y-top),visible:center.visible};this.remoteProjectionCache?.set(index,result);return result;
   }
   // CSS size can differ from the logical renderer resolution. Always anchor
   // DOM overlays to the actual painted canvas, not the backing buffer.
-  projectToHost(point){const rect=this.canvas.getBoundingClientRect(),host=this.host.getBoundingClientRect();return {...point,x:rect.left-host.left+point.x*rect.width/this.width,y:rect.top-host.top+point.y*rect.height/this.height};}
+  projectToHost(point){const {rect,host}=this.overlayRect||(this.overlayRect={rect:this.canvas.getBoundingClientRect(),host:this.host.getBoundingClientRect()});return {...point,x:rect.left-host.left+point.x*rect.width/this.width,y:rect.top-host.top+point.y*rect.height/this.height};}
   pickPeer(event) {
     const rect=this.canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*this.width/rect.width,y=(event.clientY-rect.top)*this.height/rect.height;
     return this.labelPeers?.find((peer,index)=>{
@@ -387,18 +389,18 @@ export class EvolutionScene {
       label.addEventListener('click',event=>{event.stopPropagation();const peer=this.labelPeers[index];if(peer?.connected)this.onVisit?.(peer.id);});
       label.hidden=true;this.host.append(label);this.labels.push(label);
     }
-    const placed=[];
+    const placed=[];this.labelBounds=new Map();
     this.labels.forEach((label,index)=>{
       const peer=peers[index];
-      label.textContent=peer ? `${peer.name}${peer.demo?' · Demo':''}` : '';label.disabled=!peer?.connected||Boolean(this.interaction.locked);
-      label.setAttribute('aria-label',`Visit ${peer?.name||'Mindling'} — Agent Mind, ${BUDGET.remoteNeurons} visual neurons${peer?.demo?', demo network':''}`);
+      const text=peer?`${peer.name}${peer.demo?' · Demo':''}`:'';if(label.textContent!==text){label.textContent=text;label.measuredWidth=null;label.measuredHeight=null;}const disabled=!peer?.connected||Boolean(this.interaction.locked);if(label.disabled!==disabled)label.disabled=disabled;
+      const aria=`Visit ${peer?.name||'Mindling'} — Agent Mind, ${BUDGET.remoteNeurons} visual neurons${peer?.demo?', demo network':''}`;if(label.getAttribute('aria-label')!==aria)label.setAttribute('aria-label',aria);
       if(!peer||peer.visibility<=.01){label.hidden=true;return;}
       const anchor=this.projectToHost(this.projectRemote(index)),width=this.host.clientWidth,height=this.host.clientHeight;
       label.hidden=!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height;
       if(label.hidden)return;
-      const half=label.offsetWidth/2,x=Math.max(half,Math.min(width-half,anchor.x));let y=Math.max(20,anchor.y);
+      const half=(label.measuredWidth||(label.measuredWidth=label.offsetWidth))/2,x=Math.max(half,Math.min(width-half,anchor.x));let y=Math.max(20,anchor.y);
       for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(y-other.y)<22)y=other.y-22;
-      placed.push({x,y,half});label.style.left=`${x}px`;label.style.top=`${y}px`;label.style.opacity=String(peer.visibility);
+      placed.push({x,y,half});this.labelBounds.set(peer.id,{x,y,half,top:y-(label.measuredHeight||(label.measuredHeight=label.offsetHeight))});const left=`${Math.round(x)}px`,top=`${Math.round(y)}px`,opacity=String(peer.visibility);if(label.style.left!==left)label.style.left=left;if(label.style.top!==top)label.style.top=top;if(label.style.opacity!==opacity)label.style.opacity=opacity;
     });
   }
   destroy() {

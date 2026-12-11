@@ -1,6 +1,7 @@
 // Transient UI events only, never persisted or transmitted. A signed receipt
 // is not a new conversation and must not be presented as one.
-export const BUBBLE_MS=7500;
+export const BUBBLE_MS=45000;
+export const bubbleReadMs=text=>Math.max(12000,Math.min(26000,9000+String(text||'').length*65));
 export function recordBubble(events,event,now=Date.now()){
  const {peer,direction,id,text,kind}=event;
  const current=(events||[]).filter(e=>e.until>now);

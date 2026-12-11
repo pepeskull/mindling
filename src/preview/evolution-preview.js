@@ -143,7 +143,7 @@ export class EvolutionPreview {
     this.view.updateLabels(this.presentationState.peers);this.external?.refresh();
   }
   primaryViewChanged = view => {
-    this.primaryView = view;this.external?.refresh();
+    this.primaryView = view;this.lastNetworkPaint=0;this.external?.refresh();this.renderDiscovery?.();
     if(view!=='dashboard'){this.clearBrainActivity();this.inputFeedback?.clear();this.talkAbort.abort();this.talkAbort=new AbortController();}
     if (this.scenePaused) { cancelAnimationFrame(this.frame); this.frame = null; }
     else { this.lastTime = null; this.schedule(); }

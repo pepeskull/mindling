@@ -12,11 +12,11 @@ export class ExternalView {
     this.panel.setAttribute('aria-label','External Mindling');
     this.panel.innerHTML='<strong>EXTERNAL VIEW · Read-only</strong><h2 aria-live="polite"></h2><p data-public></p><p data-source></p><dl></dl><p data-connections></p><button type="button">Return to My Mindling</button>';
     this.returnButton=this.panel.querySelector('button');this.returnButton.addEventListener('click',()=>this.returnHome());
-    this.root.append(this.panel);if(app.liveAgentNetwork)this.panel.classList.add('live-explorer');
+    this.root.append(this.panel);if(app.liveAgentNetwork){this.panel.classList.add('live-explorer');this.returnButton.remove();this.returnButton.className='interaction glass-panel live-explorer-return';this.returnButton.hidden=true;this.returnButton.innerHTML='<span class="explorer-back" aria-hidden="true">‹</span><span class="explorer-return-copy"><strong>Return to My Mindling</strong><small data-explorer-target></small></span>';this.root.append(this.returnButton);}
     this.notice=document.createElement('nav');this.notice.className='network-visits';this.notice.setAttribute('aria-label','Demo Agent Mind connections');this.root.append(this.notice);
     this.buttons=Array.from({length:3},()=>{const button=document.createElement('button');button.type='button';button.addEventListener('click',()=>this.enter(button.dataset.id));this.notice.append(button);return button;});
     this.caption=document.createElement('small');this.caption.textContent=app.liveAgentNetwork?'Agent connections':'Demo network · no live player discovery';this.notice.prepend(this.caption);
-    this.block=event=>{if(event.target.closest?.('.site-footer a'))return;if(this.locked&&!this.panel.contains(event.target)&&!this.notice.contains(event.target)&&!app.host.contains(event.target)){event.preventDefault();event.stopImmediatePropagation();}};
+    this.block=event=>{if(event.target.closest?.('.site-footer a'))return;if(this.locked&&!this.panel.contains(event.target)&&!this.returnButton.contains(event.target)&&!this.notice.contains(event.target)&&!app.host.contains(event.target)){event.preventDefault();event.stopImmediatePropagation();}};
     for(const event of ['click','submit','keydown','change'])document.addEventListener(event,this.block,true);
     app.view.onVisit=id=>this.enter(id);
   }
@@ -30,9 +30,9 @@ export class ExternalView {
     this.memoryMode=this.root.classList.contains('memory-mode');this.root.classList.remove('memory-mode');
     this.overlays=[...this.root.querySelectorAll('#memory-view,#network-view')].map(node=>[node,node.hidden]);
     for(const [node] of this.overlays)node.hidden=true;
-    this.controls=[...this.root.children].filter(node=>![this.panel,this.notice,this.app.host].includes(node)&&!node.matches('.site-footer')).map(node=>[node,node.inert]);
+    this.controls=[...this.root.children].filter(node=>![this.panel,this.returnButton,this.notice,this.app.host].includes(node)&&!node.matches('.site-footer')).map(node=>[node,node.inert]);
     for(const [node] of this.controls){node.inert=true;node.classList.add('external-dim');}
-    this.disabled=[...this.root.querySelectorAll('button,input,select,textarea')].filter(node=>!this.panel.contains(node)&&!this.notice.contains(node)&&!this.app.host.contains(node)).map(node=>[node,node.disabled]);
+    this.disabled=[...this.root.querySelectorAll('button,input,select,textarea')].filter(node=>!this.panel.contains(node)&&node!==this.returnButton&&!this.returnButton.contains(node)&&!this.notice.contains(node)&&!this.app.host.contains(node)).map(node=>[node,node.disabled]);
     for(const [node] of this.disabled)node.disabled=true;
     this.app.dashboard.locked=true;this.root.dataset.viewState='EXTERNAL_VIEW';
   }
@@ -50,14 +50,14 @@ export class ExternalView {
       this.savedNetwork=structuredClone({ownerStage:n.ownerStage,state:n.state,elapsed:n.elapsed,fade:n.fade,stopping:n.stopping,peers:n.peers});
       this.savedPose=a.interaction.capturePose();this.savedSelection=a.view.selectedCanonical;this.entryCenter=[...center];this.lockControls();
     }
-    a.view.selectedCanonical=null;this.returning=false;this.panel.hidden=false;this.showNode();
+    a.view.selectedCanonical=null;this.returning=false;this.panel.hidden=this.app.liveAgentNetwork;if(this.app.liveAgentNetwork)this.returnButton.hidden=false;this.showNode();
     a.interaction.locked=true;
     this.trip=new CameraTrip(this.pose(),{focus:[...center],scale:1/REMOTE_SCALE},{reduced:a.motion.matches});
     this.returnButton.focus();return true;
   }
   showNode(){
     const node=this.visit.graph.get(this.visit.selected);if(!node)return;
-    if(this.app.liveAgentNetwork){this.panel.querySelector('h2').textContent=node.name;this.panel.querySelector('[data-public]').textContent='Agent Mind · Read-only';this.panel.querySelector('[data-source]').textContent='Symbolic brain · '+(node.direct?'Authenticated direct peer':'Reported identity');this.panel.querySelector('dl').replaceChildren();this.panel.querySelector('[data-connections]').textContent=node.topologyKnown?this.visit.graph.connections(node.id).length+' reported connections · signed snapshot':node.direct?'Direct connection · additional topology unavailable':'Remote topology not available';return;}
+    if(this.app.liveAgentNetwork){const target=this.returnButton.querySelector('[data-explorer-target]'),summary=node.name+' · Read-only'+(node.topologyKnown?' · '+this.visit.graph.connections(node.id).length+' reported connections':' · topology unavailable');if(target.textContent!==summary)target.textContent=summary;return;}
     this.panel.querySelector('h2').textContent=`${node.name} · Agent Mind`;
     this.panel.querySelector('[data-public]').textContent=`Public identity: ${node.publicIdentity||'Unavailable'}`;
     this.panel.querySelector('[data-source]').textContent=node.demo?'Demo brain and simulated public status. No live player data.':'Public network information';
@@ -108,16 +108,16 @@ export class ExternalView {
     for(const [node,hidden] of this.overlays)node.hidden=hidden;
     for(const [node,inert] of this.controls){node.inert=inert;node.classList.remove('external-dim');}
     for(const [node,disabled] of this.disabled)node.disabled=disabled;
-    a.dashboard.locked=false;this.root.dataset.viewState='NORMAL_VIEW';this.panel.hidden=true;this.visit.exit();this.returning=false;this.externalGraph=false;
-    this.savedFocus?.focus?.();if(a.liveAgentNetwork&&!a.disposed){a.refreshNetwork();void a.refreshState();}
+    a.dashboard.locked=false;this.root.dataset.viewState='NORMAL_VIEW';this.panel.hidden=true;if(a.liveAgentNetwork)this.returnButton.hidden=true;this.visit.exit();this.returning=false;this.externalGraph=false;
+    this.savedFocus?.focus?.();if(a.liveAgentNetwork&&!a.disposed){a.lastNetworkPaint=0;a.refreshNetwork();void a.refreshState();}
   }
   refresh(){
     const a=this.app,peers=presentationFor(a.timeline,a.view.morph).peers;
-    a.view.updateLabels(peers);this.notice.hidden=a.liveAgentNetwork||!eligible(this.owner())||['development','memories'].includes(a.primaryView);
+    a.view.updateLabels(peers);if(a.liveAgentNetwork){this.notice.hidden=true;if(a.host.dataset.network!==a.timeline.network.state)a.host.dataset.network=a.timeline.network.state;return;}this.notice.hidden=a.liveAgentNetwork||!eligible(this.owner())||['development','memories'].includes(a.primaryView);
     this.buttons.forEach((button,index)=>{const peer=peers[index];button.hidden=!peer?.id;button.textContent=peer?.name||'';button.dataset.id=peer?.id||'';button.disabled=!peer?.connected||this.visit.transitioning;});
     a.host.dataset.network=a.timeline.network.state;
     // Peer eligibility belongs to the external-visit UI, never the Network activity legend.
     this.notice.setAttribute('aria-label',eligible(this.owner())?(a.liveAgentNetwork?'Agent Mind connections':'Demo Agent Mind connections'):'Network participation requires Agent Mind.');
   }
-  destroy(){if(this.locked)this.restore();for(const event of ['click','submit','keydown','change'])document.removeEventListener(event,this.block,true);this.panel.remove();this.notice.remove();}
+  destroy(){if(this.locked)this.restore();for(const event of ['click','submit','keydown','change'])document.removeEventListener(event,this.block,true);this.panel.remove();this.returnButton.remove();this.notice.remove();}
 }

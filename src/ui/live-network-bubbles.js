@@ -1,26 +1,40 @@
-import {activeBubbles} from '../network/live-network-events.js';
-// The projected positions are the same as the actual rendered brain labels.
-// An overlay never intercepts rotation, zoom or peer selection.
+import {activeBubbles,bubbleReadMs} from '../network/live-network-events.js';
 export class LiveNetworkBubbles{
- constructor(app){this.app=app;this.host=app.view.host;this.layer=document.createElement('div');this.layer.className='live-neural-messages';this.layer.setAttribute('aria-hidden','true');this.host.append(this.layer);this.items=new Map();}
- clear(){this.layer.replaceChildren();this.items.clear();}
+ constructor(app){this.app=app;this.host=app.view.host;this.layer=document.createElement('div');this.layer.className='live-neural-messages';this.layer.setAttribute('aria-hidden','true');this.host.append(this.layer);this.items=new Map();this.seen=new Map();}
+ clear(){if(this.items.size)this.layer.replaceChildren();this.items.clear();this.skipBefore=Date.now();}
  update(now=Date.now()){
   const a=this.app,v=a.view,d=a.agentDiscovery,n=a.timeline.network;
-  if(!d||!a.agentNetworkStatus?.context||a.external?.locked||a.scenePaused||document.hidden||!v.width||!v.height){if(this.items.size)this.clear();return;}
-  const peers=n.peers,events=activeBubbles(d.bubbleTraffic||[],peers.filter(p=>p.id&&p.link===1).map(p=>p.id),now);
-  const desired=new Set(events.map(e=>e.sender));for(const [sender,item] of this.items)if(!desired.has(sender)){item.root.remove();this.items.delete(sender);}
-  const used=[];const width=this.host.clientWidth,height=this.host.clientHeight;
+  if(!d||!a.agentNetworkStatus?.context||a.external?.locked||a.scenePaused||document.hidden||!v.width||!v.height){this.clear();return;}
+  const peers=n.peers,links=peers.filter(p=>p.id&&p.link===1).map(p=>p.id),live=new Set(links);
+  for(const [key,until] of this.seen)if(until<=now)this.seen.delete(key);
+  for(const [sender,item] of this.items)if(item.readUntil<=now||!live.has(item.event.peer)){item.root.remove();this.items.delete(sender);}
+  const keyOf=e=>e.peer+'|'+e.direction+'|'+e.id;
+  const events=activeBubbles((d.bubbleTraffic||[]).filter(e=>e.at>=(this.skipBefore||0)&&!this.seen.has(keyOf(e))),links,now,16);
+  for(const e of events){if(this.items.size>=3)break;if(this.items.has(e.sender))continue;
+   const root=document.createElement('div');root.className='live-neural-bubble';root.dataset.direction=e.direction;
+   const text=document.createElement('p');text.textContent=e.text;root.append(text);root.title=e.kind;this.layer.append(root);
+   this.items.set(e.sender,{event:e,root,readUntil:now+bubbleReadMs(e.text),width:0,height:0});this.seen.set(keyOf(e),e.until);
+  }
+  while(this.seen.size>256)this.seen.delete(this.seen.keys().next().value);
+  const used=[],width=this.host.clientWidth,height=this.host.clientHeight;
   if(width<220||height<160){this.clear();return;}
-  for(const e of events){
-   let item=this.items.get(e.sender);
-   if(!item||item.id!==e.id){item?.root.remove();const root=document.createElement('div');root.className='live-neural-bubble';const kind=document.createElement('small'),text=document.createElement('p');kind.textContent=e.kind;text.textContent=e.text;root.append(kind,text);root.title=e.text;this.layer.append(root);item={id:e.id,root};this.items.set(e.sender,item);}
-   const index=peers.findIndex(p=>p.id===e.peer),point=e.sender==='self'?v.projectCenter():index>=0?v.projectRemote(index):null,anchor=point?v.projectToHost(point):null;
+  const clamp=(x,l,r)=>Math.max(l,Math.min(Math.max(l,r),x));
+  for(const [sender,item] of this.items){
+   const e=item.event,index=peers.findIndex(p=>p.id===e.peer),point=sender==='self'?v.projectCenter():index>=0?v.projectRemote(index):null,anchor=point?v.projectToHost(point):null;
    if(!anchor||!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height){item.root.hidden=true;continue;}
-   item.root.hidden=false;const w=item.root.offsetWidth,h=item.root.offsetHeight;const clamp=(x,l,r)=>Math.max(l,Math.min(Math.max(l,r),x));
-   const x=clamp(anchor.x-w/2,8,width-w-8);let y=clamp(anchor.y-h-24,8,height-h-12);
-   for(const box of used)if(x<box.x+box.w+8&&x+w>box.x-8&&y<box.y+box.h+8&&y+h>box.y-8)y=box.y-h-10;
-   if(y<8){item.root.hidden=true;continue;}
-   used.push({x,y,w,h});item.root.style.left=x+'px';item.root.style.top=y+'px';item.root.style.setProperty('--bubble-tip',clamp(anchor.x-x,10,w-10)+'px');item.root.style.opacity=String(Math.min(1,(e.until-now)/650));
+   item.root.hidden=false;
+   if(item.layoutWidth!==width||!item.width){item.width=item.root.offsetWidth;item.height=item.root.offsetHeight;item.layoutWidth=width;}
+   const w=item.width,h=item.height,label=v.labelBounds?.get(e.peer),tipY=sender==='self'?anchor.y:Math.min(anchor.y,label?.top??anchor.y);
+   const x=clamp(anchor.x-w/2,8,width-w-8);let y=tipY-h-12;
+   const collides=(x,y)=>used.some(b=>x<b.x+b.w+8&&x+w>b.x-8&&y<b.y+b.h+8&&y+h>b.y-8);
+   while(y>=8&&collides(x,y))y-=h+10;
+   let px=x,below=false;
+   if(y<8){y=clamp(anchor.y+20,8,height-h-12);px=clamp(anchor.x+(anchor.x<width/2?20:-w-20),8,width-w-8);below=true;}
+   if(collides(px,y)){item.root.hidden=true;continue;}
+   used.push({x:px,y,w,h});item.root.dataset.below=String(below);
+   const left=Math.round(px)+'px',top=Math.round(y)+'px',tip=Math.round(clamp(anchor.x-px,10,w-10))+'px';
+   if(item.root.style.left!==left)item.root.style.left=left;if(item.root.style.top!==top)item.root.style.top=top;if(item.root.style.getPropertyValue('--bubble-tip')!==tip)item.root.style.setProperty('--bubble-tip',tip);
+   item.root.style.opacity=String(Math.min(1,(item.readUntil-now)/1000));
   }
  }
  destroy(){this.clear();this.layer.remove();}
