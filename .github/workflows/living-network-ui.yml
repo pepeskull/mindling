@@ -11,7 +11,7 @@ on:
       - 'tests/living-network-browser.py'
       - '.github/workflows/living-network-ui.yml'
   push:
-    branches: [feat/qdna-v4-4-9-2-living-network, fix/qdna-v4-4-9-2-1-living-network]
+    branches: [feat/qdna-v4-4-9-2-living-network, fix/qdna-v4-4-9-2-1-living-network, fix/qdna-v4-4-9-2-2-clean-network]
 jobs:
   browser:
     runs-on: ubuntu-latest

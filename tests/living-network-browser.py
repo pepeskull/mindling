@@ -54,8 +54,9 @@ with sync_playwright() as p:
     assert page.evaluate("getComputedStyle(document.querySelector('#dashboard')).opacity==='1'")
     assert page.locator('.right-panel [data-agent-discovery] li[data-connected]').count()==2
     expect(page.locator('.right-panel .network-peer-more')).to_have_text('+2 others')
-    assert page.locator('.right-panel [data-agent-conversations]').count()==0
-    assert page.locator('#network-view [data-agent-knowledge]').count()==1
+    assert page.locator('[data-network-details], [data-agent-network-details], [data-agent-conversations], [data-knowledge-history]').count()==0
+    assert page.locator('#network-view [data-agent-knowledge] .agent-sharing').count()==1
+    assert page.locator('#network-view .integration-panel').count()==1
     assert page.locator('.right-panel .agent-discovery-imprint').first.evaluate('(n)=>n.innerHTML===expectedImprint')
     assert page.evaluate('''()=>{const p=document.querySelector('.right-panel'),r=p.getBoundingClientRect();return p.scrollHeight<=p.clientHeight+1&&r.bottom<innerHeight-30;}''')
     page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'How are these mechanisms related?',at:Date.now(),until:Date.now()+7500}];step();}''')
@@ -94,6 +95,16 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT/'compact.png'))
     page.evaluate("a.agentDiscovery.bubbleTraffic=[];for(const b of a.bubbles.items.values())b.readUntil=0;step()")
     assert page.locator('.live-neural-bubble').count()==0
+    # A same-origin diagnostics tab can read a synthetic pilot snapshot only on request.
+    page.evaluate('''()=>{a.state.mind.networkPilot=true;a.pilotAccess='test-only';a.pilotDiscovery={connections:a.agentDiscovery.connections,discoveryMode:'auto-paused',discoveryDiagnostics:{pending:0,expected:4},meter:{snapshot:()=>({total:{redisRequests:3}})},stats:{deepTurns:2},links:[]};a.renderDiscovery();}''')
+    assert page.locator('[data-pilot-access]').count()==0
+    diagnostic=page.context.new_page();diagnostic.goto(base+'/public-network-diagnostics/index.html');diagnostic.locator('#request-pilot').click()
+    expect(diagnostic.locator('#pilot-reports h3')).to_have_text('mindling1 · 4 connected')
+    expect(diagnostic.locator('#pilot-reports pre')).to_contain_text('auto-paused')
+    assert 'test-only' not in diagnostic.locator('#pilot-reports pre').inner_text()
+    diagnostic.close()
+    page.evaluate('''()=>{a.pilotAccess='';a.renderDiscovery();}''')
+    expect(page.locator('[data-pilot-access]')).to_be_visible()
     assert not errors,errors
     browser.close()
     print('PASS: compact actual panel, exact Passport imprint, live bubble, read-only perspective changes and return')

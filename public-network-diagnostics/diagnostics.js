@@ -26,3 +26,23 @@ form.addEventListener('submit',async event=>{
  }catch(error){rows.forEach((_,i)=>display(i,'skipped'));status.textContent=error instanceof Error?error.message:'Diagnostics unavailable.';}
  finally{token='';button.disabled=false;input.disabled=false;suite.disabled=false;}
 });
+
+// Reports are explicitly requested from running local pilot tabs, never
+// collected automatically. Keep the isolated server suite independent.
+import {PILOT_DIAGNOSTICS_CHANNEL} from '/src/network/pilot-diagnostics-channel.js';
+const requestPilot=document.querySelector('#request-pilot'),pilotStatus=document.querySelector('#pilot-status'),pilotReports=document.querySelector('#pilot-reports');
+let channel=null,requestId=null,replyTimer=null,count=0;
+requestPilot.addEventListener('click',()=>{
+ clearTimeout(replyTimer);channel?.close();pilotReports.replaceChildren();count=0;
+ if(typeof BroadcastChannel!=='function'){pilotStatus.textContent='Local browser reporting is unavailable.';return;}
+ requestId=crypto.randomUUID();channel=new BroadcastChannel(PILOT_DIAGNOSTICS_CHANNEL);pilotStatus.textContent='Requesting snapshots from local pilot tabs…';requestPilot.disabled=true;
+ channel.onmessage=({data})=>{
+  if(data?.type!=='report'||data.id!==requestId||!data.report||typeof data.report.mindling!=='string')return;
+  count++;const item=document.createElement('section'),title=document.createElement('h3'),pre=document.createElement('pre'),copy=document.createElement('button');
+  title.textContent=data.report.mindling+' · '+data.report.connected+' connected';pre.textContent=JSON.stringify(data.report,null,2);copy.type='button';copy.textContent='Copy network report';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(pre.textContent);copy.textContent='Copied';}catch{copy.textContent='Clipboard unavailable';}});
+  item.append(title,copy,pre);pilotReports.append(item);pilotStatus.textContent=count+' local report(s) received.';
+ };
+ channel.postMessage({type:'request',id:requestId});
+ replyTimer=setTimeout(()=>{channel?.close();channel=null;requestPilot.disabled=false;if(!count)pilotStatus.textContent='No running authorized pilot responded. Open the pilot in another tab of the same browser profile and origin.';},2500);
+});
+window.addEventListener('pagehide',()=>{clearTimeout(replyTimer);channel?.close();});

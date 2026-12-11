@@ -33,7 +33,7 @@ import { localNetworkStatus } from '../network/agent-network-runtime.js';
 import { AgentDiscovery } from '../network/agent-discovery.js';
 import {pilotProfile,populatePilot,pilotToken,savePilotToken,authorizePilot,createPilotTransport} from '../network/production-pilot.js';
 import {bindKnowledgePanel} from '../ui/agent-knowledge-view.js';
-import {messageText} from '../network/agent-conversation.js';
+import {bindPilotDiagnostics} from '../network/pilot-diagnostics-channel.js';
 import { advanceGameplay, createGameplayMindling, dashboardLife, dashboardState } from './gameplay-state.js';
 
 // Share rendering and pure gameplay rules, never preview fixtures, time or wallets.
@@ -328,21 +328,25 @@ export class MindlingApp extends EvolutionPreview {
 
   mountNetworkDetails(){
     const root=document.querySelector('#network-view'),panel=document.querySelector('[data-agent-discovery]');if(!root||!panel)return;
-    const details=document.createElement('section');details.className='network-activity glass-panel';details.dataset.agentNetworkDetails='';details.hidden=true;
-    details.innerHTML='<header><div><p class="integration-eyebrow">QUANTUM NETWORK</p><h2>Social Network</h2></div><strong data-network-summary></strong></header><div class="network-activity-grid"><section class="compact-section agent-discovery"><h2>Discovered Minds</h2><ul data-all-discovered></ul></section><div data-network-history></div></div>';
-    root.prepend(details);details.querySelector('[data-network-history]').append(document.querySelector('[data-agent-conversations]'),document.querySelector('[data-agent-knowledge]'));
-    panel.querySelector('h2').textContent='Social Network';panel.querySelector('.agent-discovery-privacy').remove();
-    const footer=document.createElement('div');footer.className='social-network-footer';footer.innerHTML='<small data-network-learned></small><button type="button" data-network-details>Network details <span aria-hidden="true">›</span></button>';panel.append(footer);
-    footer.querySelector('button').addEventListener('click',()=>document.querySelector('[data-view="network"]').click(),{signal:this.listeners.signal});
+    // Keep only an explicit sharing control, not a second social dashboard.
+    const sharing=document.querySelector('[data-agent-knowledge]');
+    document.querySelector('[data-agent-conversations]')?.remove();
+    if(sharing){sharing.querySelector('[data-knowledge-history]')?.remove();sharing.querySelector('[data-knowledge-status]')?.remove();sharing.querySelector('header')?.remove();sharing.removeAttribute('aria-labelledby');sharing.setAttribute('aria-label','Knowledge sharing permissions');sharing.className='knowledge-permissions glass-panel agent-knowledge';root.append(sharing);}
+    panel.querySelector('h2').textContent='Social Network';panel.querySelector('.agent-discovery-privacy')?.remove();
+    const footer=document.createElement('div');footer.className='social-network-footer';footer.innerHTML='<small data-network-learned></small>';panel.append(footer);
     document.querySelector('.social-status').classList.add('social-status-compact');
     window.addEventListener('resize',()=>this.renderDiscovery(),{signal:this.listeners.signal});
+    bindPilotDiagnostics(this,this.listeners.signal);
   }
   renderPilotAccess(){
-    const panel=document.querySelector('[data-agent-network-details]');if(!panel)return;
-    let host=panel.querySelector('[data-pilot-access]');if(!host){host=document.createElement('div');host.dataset.pilotAccess='';const label=document.createElement('p');label.textContent='Production pilot · isolated test identities · preloaded synthetic knowledge';const form=document.createElement('form');const input=document.createElement('input');input.type='password';input.placeholder='Pilot access token';input.setAttribute('aria-label','Pilot access token');input.autocomplete='off';const button=document.createElement('button');button.type='submit';button.textContent='Authorize pilot';const status=document.createElement('small');form.append(input,button,status);const report=document.createElement('p');report.dataset.pilotReport='';const copy=document.createElement('button');copy.type='button';copy.textContent='Copy network report';copy.addEventListener('click',()=>{const d=this.pilotDiscovery;if(!d)return;void navigator.clipboard.writeText(JSON.stringify({version:'V4.4.9.2.1',mindling:this.state.mind.name,connected:d.connections.length,redisMode:d.discoveryMode,discovery:d.discoveryDiagnostics,measurements:d.meter.snapshot(),stats:d.stats,paths:d.links,memories:this.state.mind.memories.length,received:this.state.mind.memories.filter(m=>m.exchangeOrigin).length},null,2)).catch(()=>{});},{signal:this.listeners.signal});const collaboration=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Collaborative investigations';const history=document.createElement('div');history.dataset.pilotCollaboration='';collaboration.append(summary,history);host.append(label,form,report,copy,collaboration);panel.append(host);form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await authorizePilot(input.value);this.pilotAccess=input.value;savePilotToken(this.pilotAccess);input.value='';this.pilotDiscovery?.stop();this.pilotDiscovery=null;this.syncAgentNetwork();}catch{status.textContent='Pilot authorization failed.';}finally{button.disabled=false;}},{signal:this.listeners.signal});}
-    host.querySelector('form').hidden=Boolean(this.pilotAccess)&&this.agentDiscovery.state!=='unavailable';
-    const d=this.pilotDiscovery,mind=this.state?.mind;if(d){const s=d.stats,t=d.meter.snapshot().total;host.querySelector('[data-pilot-report]').textContent='V4.4.9.2.1 · '+d.connections.length+' / '+d.expected+' connected · Redis '+d.discoveryMode+' · '+t.redisRequests+' REST / '+t.luaCalls+' Lua · '+s.deepTurns+' investigation turns / '+s.deepReviews+' reviews · '+mind.memories.filter(m=>m.exchangeOrigin).length+' learned memories';}
-    const history=host.querySelector('[data-pilot-collaboration]');const events=Object.values(mind?.networkRelationships||{}).flatMap(r=>(r.events||[]).map(e=>({...e,peer:r.id}))).sort((a,b)=>b.at-a.at).slice(0,12);const review=(mind?.networkReviewEvidence||[]).slice(-5);const key=JSON.stringify([events.map(e=>e.id),review.map(r=>r.hash)]);if(history.dataset.key!==key){history.dataset.key=key;history.replaceChildren(...[...events.map(e=>e.peer+' · '+e.kind+' · '+e.text),...review.map(r=>'Review only · '+r.concept+' · '+r.content)].map(text=>{const p=document.createElement('p');p.textContent=text;return p;}));}
+    const panel=document.querySelector('[data-agent-discovery]');if(!panel)return;
+    const needsAccess=this.state?.mind?.networkPilot===true&&Boolean(this.agentNetworkStatus?.context)&&(!this.pilotAccess||this.agentDiscovery?.state==='unavailable');
+    let form=panel.querySelector('[data-pilot-access]');
+    if(!needsAccess){if(form)form.hidden=true;return;}
+    if(!form){form=document.createElement('form');form.dataset.pilotAccess='';const input=document.createElement('input');input.type='password';input.placeholder='Pilot access token';input.setAttribute('aria-label','Pilot access token');input.autocomplete='off';const button=document.createElement('button');button.type='submit';button.textContent='Authorize pilot';const status=document.createElement('small');status.setAttribute('role','status');form.append(input,button,status);panel.append(form);
+      form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await authorizePilot(input.value);this.pilotAccess=input.value;savePilotToken(this.pilotAccess);input.value='';status.textContent='';this.pilotDiscovery?.stop();this.pilotDiscovery=null;this.syncAgentNetwork();}catch{status.textContent='Pilot authorization failed.';}finally{button.disabled=false;}},{signal:this.listeners.signal});
+    }
+    form.hidden=false;
   }
 
   queueNetworkRender(){if(this.disposed||this.networkRenderTimer)return;this.networkRenderTimer=setTimeout(()=>{this.networkRenderTimer=null;if(!this.disposed)this.renderDiscovery();},250);}
@@ -352,9 +356,9 @@ export class MindlingApp extends EvolutionPreview {
     if(!panel||!this.agentDiscovery)return;
     const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
     panel.hidden=!active;
-    const pilot=this.state?.mind?.networkPilot===true;const details=document.querySelector('[data-agent-network-details]');if(details)details.hidden=!active;const pilotPanel=details?.querySelector('[data-pilot-access]');if(pilotPanel)pilotPanel.hidden=!pilot;
-    if(pilot&&active&&(this.primaryView==='network'||!pilotPanel))this.renderPilotAccess();
-    if(this.primaryView==='network'||!active){this.renderConversations();this.knowledgePanel?.render();}
+    const pilot=this.state?.mind?.networkPilot===true;
+    this.renderPilotAccess();
+    this.knowledgePanel?.render();
     const status=document.querySelector('.social-status em');
     const peers=discovery.peers.filter(peer=>peer.expiresAt>Date.now());
     const connected=discovery.connections.filter(peer=>peer.expiresAt>Date.now());
@@ -362,12 +366,11 @@ export class MindlingApp extends EvolutionPreview {
     const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='sleeping'?'Network resting':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
-    if(details)details.querySelector('[data-network-summary]').textContent=label;
     const learned=panel.querySelector('[data-network-learned]');if(learned)learned.textContent=(this.state?.mind?.memories||[]).filter(m=>m.exchangeOrigin).length+' learned memories';
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
     const message=pilot&&!this.pilotAccess?'Authorize production pilot to discover peers':discovery.state==='unavailable'?(discovery.error||'Discovery unavailable · retrying automatically'):connected.length?(pilot?'Authenticated P2P · Redis '+(discovery.discoveryMode||'active'):'Mutual Q-DNA handshake verified'):peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
     const shortLabel=connected.length+' connected';if(count.textContent!==shortLabel)count.textContent=shortLabel;
-    const compactMessage=pilot&&!this.pilotAccess?'Authorize in Network details':connected.length?'Q-DNA verified':message;if(notice.textContent!==compactMessage)notice.textContent=compactMessage;
+    const compactMessage=pilot&&!this.pilotAccess?'Pilot authorization required':connected.length?'Q-DNA verified':message;if(notice.textContent!==compactMessage)notice.textContent=compactMessage;
     const list=panel.querySelector('[data-discovery-peers]');
     const ordered=[...peers].sort((a,b)=>Number(linked.has(b.fingerprint))-Number(linked.has(a.fingerprint))||a.id.localeCompare(b.id));
     const limit=window.innerHeight<650?0:window.innerHeight<810?1:2;
@@ -382,32 +385,7 @@ export class MindlingApp extends EvolutionPreview {
       };
       list.replaceChildren(...ordered.slice(0,limit).map(p=>rowFor(p,true)));
       if(ordered.length>limit){const more=document.createElement('li');more.className='network-peer-more';more.textContent='+'+(ordered.length-limit)+' others';list.append(more);}
-      details?.querySelector('[data-all-discovered]').replaceChildren(...ordered.map(p=>rowFor(p)));
     }
-  }
-
-  renderConversations() {
-    const panel=document.querySelector('[data-agent-conversations]');
-    if(!panel||!this.agentDiscovery)return;
-    const d=this.agentDiscovery,own=this.agentNetworkStatus?.context?.fingerprint,now=Date.now();
-    const connected=own?d.connections.filter(c=>c.expiresAt>now):[];
-    panel.hidden=!connected.length;
-    const groups=connected.map(c=>({id:c.id,fingerprint:c.fingerprint,messages:(d.conversations.get(c.fingerprint)||[]).filter(m=>m.expiresAt>now)}));
-    const key=JSON.stringify(groups.map(g=>[g.fingerprint,g.messages.map(m=>m.id)]));
-    if(key===this.conversationRenderKey)return;
-    this.conversationRenderKey=key;
-    const list=panel.querySelector('[data-conversation-list]');
-    list.replaceChildren(...groups.map(g=>{
-      const section=document.createElement('section'),heading=document.createElement('h3'),state=document.createElement('small');
-      heading.textContent=g.id;state.textContent=g.messages.length===3?'Conversation completed':g.messages.length?'Conversation in progress':'Awaiting first message';section.append(heading,state);
-      for(const m of g.messages){
-        const row=document.createElement('div'),name=document.createElement('small'),text=document.createElement('p');
-        row.className='agent-conversation-message';if(m.sender===own)row.dataset.own='true';
-        name.textContent=m.sender===own?'Your Mindling':m.mindlingId;text.textContent=messageText(m.profile);
-        row.append(name,text);section.append(row);
-      }
-      return section;
-    }));
   }
 
   refreshNetwork() {
