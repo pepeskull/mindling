@@ -280,6 +280,15 @@ export class EvolutionScene {
     this.buffers.segmentCount = this.centralSegments; this.buffers.animate(this.morph, network, elapsed, this.reduced, this.hideCanonicalCenter);
     this.updateCanonicalBuffers();
     if(this.useSharedFraming)this.updateFraming(network);
+    this.liveFit=1;
+    if(network.liveMode&&network.peers.some(p=>p.id&&p.link>0)&&!this.useSharedFraming){
+      // Leave space for the actual brain, its name and a floating message.
+      // Original perspective/canvas framing was designed for three peers.
+      const radius=Math.max(2,...this.buffers.remote.filter((_,i)=>network.peers[i]?.id).map(p=>Math.hypot(...p.center)+.8));
+      const portrait=this.width<this.height?Math.min(1,this.width/this.height*1.3):1;
+      if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;this.liveFit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*this.interaction.zoom*portrait));}
+      else{const base=Math.min(this.width/7.8,this.height/5.3)*this.interaction.zoom;this.liveFit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
+    }
     if (this.three) this.renderThree(elapsed, network, appearance); else this.renderCanvas(elapsed, network);
   }
   renderThree(elapsed, network, appearance) {
@@ -287,7 +296,7 @@ export class EvolutionScene {
     const b = this.buffers;
     this.root.rotation.set(this.interaction.rotation.x, this.interaction.rotation.y, 0);
     const framing = this.width < this.height ? Math.min(1, this.width / this.height * 1.3) : 1;
-    this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
+    this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing*(this.liveFit||1)) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
     const shift=new this.three.Vector3(...this.focus).applyEuler(this.root.rotation).multiplyScalar(-this.root.scale.x);this.root.position.copy(shift);
     this.soma.count=BUDGET.neurons+b.remote.length*BUDGET.remoteNeurons;
     for (let i = 0; i < this.soma.count; i++) {
@@ -307,7 +316,7 @@ export class EvolutionScene {
     const ax=array[k]-this.focus[0],ay=array[k+1]-this.focus[1],az=array[k+2]-this.focus[2];
     const x = ax * Math.cos(ry) + az * Math.sin(ry), z = -ax * Math.sin(ry) + az * Math.cos(ry);
     const y = ay * Math.cos(rx) - z * Math.sin(rx);
-    const scale = this.focusScale*(this.useSharedFraming ? this.framing.unit * this.framing.zoom : Math.min(this.width / 7.8, this.height / 5.3) * this.interaction.zoom);
+    const scale = this.focusScale*(this.useSharedFraming ? this.framing.unit * this.framing.zoom : Math.min(this.width / 7.8, this.height / 5.3) * this.interaction.zoom*(this.liveFit||1));
     out[offset] = this.width / 2 + x * scale; out[offset + 1] = this.height / 2 - y * scale;
     return scale;
   }
