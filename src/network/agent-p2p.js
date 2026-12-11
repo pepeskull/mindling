@@ -1,7 +1,8 @@
+import {recordBubble,knowledgeBubble} from './live-network-events.js';
 // V4.4.3 experimental sandbox transport. A connected data channel never
 // calls the signaling API. All application messages remain hybrid signed.
 import {signP2P,verifyP2P,sessionNonce,ROOM} from './agent-p2p-proof.js';
-import {makeMessage,verifyTranscript,nextMessage} from './agent-conversation.js';
+import {makeMessage,verifyTranscript,nextMessage,messageText} from './agent-conversation.js';
 import {runKnowledgeExchange} from './agent-knowledge-runtime.js';
 import {verifyExchange} from './agent-knowledge-exchange.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
@@ -29,7 +30,7 @@ export class AgentP2P {
  constructor(db,onChange,{fetcher,role,room,scope='sandbox',expectedPeer=null,collaborative=false,smart=false,signaler=null,onMesh=()=>{},onKnowledge=()=>{},rtcFactory=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]})}={}){
   if(!['offer','answer'].includes(role)||typeof room!=='string'||!ROOM.test(room))throw Error('Choose a P2P role and valid room');
   this.db=db;this.onChange=onChange;this.onKnowledge=onKnowledge;this.fetcher=fetcher;this.role=role;this.room=room;this.scope=scope;this.expectedPeer=expectedPeer;this.collaborative=collaborative;this.smart=smart;this.signaler=signaler;this.onMesh=onMesh;this.rtcFactory=rtcFactory;
-  this.context=null;this.state='idle';this.mode='disconnected';this.connections=[];this.peers=[];this.conversations=new Map();this.traffic=[];this.stats=emptyStats();this.candidateType='Unknown';this.error='';this.generation=0;this.nextWake=0;this.establishedAt=0;this.chain=Promise.resolve();
+  this.context=null;this.state='idle';this.mode='disconnected';this.connections=[];this.peers=[];this.conversations=new Map();this.traffic=[];this.bubbleTraffic=[];this.stats=emptyStats();this.candidateType='Unknown';this.error='';this.generation=0;this.nextWake=0;this.establishedAt=0;this.chain=Promise.resolve();
  }
  resetCounters(){this.stats=emptyStats();this.inventory?.avoided.clear();}
  sync(context){
@@ -46,7 +47,7 @@ export class AgentP2P {
   this.generation++;this.controller?.abort();clearTimeout(this.timer);clearTimeout(this.connectTimer);
   const channel=this.channel,pc=this.pc;this.channel=null;this.pc=null;
   try{channel?.close();}catch{}try{pc?.close();}catch{}
-  this.context=null;this.connections=[];this.peers=[];this.conversations.clear();this.traffic=[];this.mode='disconnected';this.state='idle';this.establishedAt=0;
+  this.context=null;this.connections=[];this.peers=[];this.conversations.clear();this.traffic=[];this.bubbleTraffic=[];this.mode='disconnected';this.state='idle';this.establishedAt=0;
   this.onChange();
  }
  fail(e){this.stats.errors++;this.stop();this.error=e?.message||'P2P failed';this.mode='failed';this.state='unavailable';this.onChange();}
@@ -138,8 +139,8 @@ export class AgentP2P {
    this.onChange();void this.inspectPath();
   }
  }
- pulse(direction,id){
-  const at=Date.now();this.traffic=[...this.traffic.filter(e=>e.until>at),{peer:this.peer.fingerprint,direction,id,at,until:at+1400}].slice(-18);
+ pulse(direction,id,detail=null){
+  const at=Date.now();if(detail)this.bubbleTraffic=recordBubble(this.bubbleTraffic,{...detail,peer:this.peer.fingerprint,direction,id},at);this.traffic=[...this.traffic.filter(e=>e.until>at),{peer:this.peer.fingerprint,direction,id,at,until:at+1400}].slice(-18);
  }
  pruneTranscript(){
   if(this.transcript.length>0&&this.transcript.length<3&&this.messages?.some(m=>m.expiresAt<=Date.now())){this.transcript=[];this.messages=[];this.conversations.clear();}
@@ -198,7 +199,7 @@ export class AgentP2P {
  rememberConversation(wires,messages,direction){
   const m=messages.at(-1);this.seen.add(m.id);if(this.seen.size>256)this.seen.delete(this.seen.values().next().value);
   this.transcript=wires;this.messages=messages;this.conversations.set(this.peer.fingerprint,messages);
-  this.stats.conversations++;if(direction==='incoming')this.stats.verified++;this.pulse(direction,m.id);this.onChange();
+  this.stats.conversations++;if(direction==='incoming')this.stats.verified++;this.pulse(direction,m.id,{text:messageText(m.profile),kind:'Conversation'});this.onChange();
  }
  schedule(generation){
   clearTimeout(this.timer);
@@ -227,7 +228,7 @@ export class AgentP2P {
     ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory),reviewDeferred:true}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
-   },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id);this.onKnowledge(event);}}});
+   },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id,knowledgeBubble(event));this.onKnowledge(event);}}});
    if(this.collaboration&&this.current(generation)&&this.active())await this.collaboration.tick(generation);
   }
   if(this.current(generation))this.onChange();

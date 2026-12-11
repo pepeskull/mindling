@@ -1,9 +1,10 @@
+import {recordBubble,knowledgeBubble} from './live-network-events.js';
 import {makePresence,verifyPresence,rankDiscovered,MAX_PEERS,MAX_PRESENCE_BYTES} from './agent-presence.js';
 
 import {willingPeers,makeHandshake,mutualConnection} from './agent-handshake.js';
 
 import {runKnowledgeExchange} from './agent-knowledge-runtime.js';
-import {sharedTopic,nextMessage,makeMessage,verifyTranscript} from './agent-conversation.js';
+import {sharedTopic,nextMessage,makeMessage,verifyTranscript,messageText} from './agent-conversation.js';
 
 import {RequestBudget,selectNetworkSchedule,RENDEZVOUS_WINDOW_MS} from './agent-network-schedule.js';
 export class AgentDiscovery {
@@ -13,7 +14,7 @@ export class AgentDiscovery {
     this.fetcher=(url,options)=>{if(!this.context||!this.visible()||options?.signal?.aborted)throw Error('Network inactive');if(!this.budget.take(this.clock()))throw Error('Local network budget reached');return fetcher(url,options);};
     this.make=make;this.verify=verify;this.clock=clock;
     this.context=null;this.generation=0;this.timer=null;this.expiryTimer=null;this.controller=null;
-    this.state='idle';this.peers=[];this.connections=[];this.willing=[];this.conversations=new Map();this.traffic=[];this.knowledgeStatus='idle';
+    this.state='idle';this.peers=[];this.connections=[];this.willing=[];this.conversations=new Map();this.traffic=[];this.bubbleTraffic=[];this.knowledgeStatus='idle';
   }
   sync(context,localWorkKey=null){
     const next=this.visible()&&context?context:null;
@@ -41,7 +42,7 @@ export class AgentDiscovery {
     this.onChange();
   }
   stop(){
-    this.mode='disconnected';this.nextWake=0;this.generation++;clearTimeout(this.timer);clearTimeout(this.expiryTimer);this.controller?.abort();this.controller=null;this.context=null;this.willing=[];this.connections=[];this.conversations.clear();this.traffic=[];this.knowledgeStatus='idle';
+    this.mode='disconnected';this.nextWake=0;this.generation++;clearTimeout(this.timer);clearTimeout(this.expiryTimer);this.controller?.abort();this.controller=null;this.context=null;this.willing=[];this.connections=[];this.conversations.clear();this.traffic=[];this.bubbleTraffic=[];this.knowledgeStatus='idle';
     if(this.state!=='idle'||this.peers.length)this.publish('idle');
   }
   async converse(context,connection,peer,ownPathways,controller,current){
@@ -62,7 +63,7 @@ export class AgentDiscovery {
       if(profile.action==='observe'?data.accepted!==false:data.accepted!==true||!messages.some(m=>m.id===id))throw Error('Conversation acknowledgement invalid');
       if(!active())throw Error('Conversation canceled');
       const prior=new Set((this.conversations.get(peer.fingerprint)||[]).map(m=>m.id));
-      for(const m of messages)if(!prior.has(m.id))this.traffic.push({peer:peer.fingerprint,direction:m.sender===context.fingerprint?'outgoing':'incoming',id:m.id,at:this.clock(),until:this.clock()+1400});
+      for(const m of messages)if(!prior.has(m.id)){const direction=m.sender===context.fingerprint?'outgoing':'incoming';this.traffic.push({peer:peer.fingerprint,direction,id:m.id,at:this.clock(),until:this.clock()+1400});this.bubbleTraffic=recordBubble(this.bubbleTraffic,{peer:peer.fingerprint,direction,id:m.id,text:messageText(m.profile),kind:'Conversation'},this.clock());}
       this.traffic=this.traffic.slice(-18);
       this.conversations.set(peer.fingerprint,messages);
       return messages;
@@ -80,7 +81,7 @@ export class AgentDiscovery {
           const exchange=await runKnowledgeExchange({db:this.db,context,connection,peer,topic,scope:this.scope,fetcher:this.fetcher,signal:controller.signal,active,onEvent:event=>{
             if(!active())return;
             const at=this.clock();this.traffic.push({peer:peer.fingerprint,direction:event.direction,id:event.id,at,until:at+1400});this.traffic=this.traffic.slice(-18);
-            this.onKnowledge(event);
+            const detail=knowledgeBubble(event);if(detail)this.bubbleTraffic=recordBubble(this.bubbleTraffic,{...detail,peer:peer.fingerprint,direction:event.direction,id:event.id},at);this.onKnowledge(event);
           }});
           this.knowledgeStatus='ready';
           this.skippedOffers+=exchange?.skippedOffers||0;

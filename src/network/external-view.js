@@ -1,3 +1,4 @@
+import {liveTopology,liveVisitPeers} from './live-topology.js';
 import { ExternalVisit, CameraTrip, eligible, PublicNetwork } from './public-network.js';
 import { REMOTE_CENTERS, REMOTE_SCALE } from '../preview/evolution-scene.js';
 import { presentationFor } from '../preview/dashboard-presentation.js';
@@ -11,7 +12,7 @@ export class ExternalView {
     this.panel.setAttribute('aria-label','External Mindling');
     this.panel.innerHTML='<strong>EXTERNAL VIEW · Read-only</strong><h2 aria-live="polite"></h2><p data-public></p><p data-source></p><dl></dl><p data-connections></p><button type="button">Return to My Mindling</button>';
     this.returnButton=this.panel.querySelector('button');this.returnButton.addEventListener('click',()=>this.returnHome());
-    this.root.append(this.panel);
+    this.root.append(this.panel);if(app.liveAgentNetwork)this.panel.classList.add('live-explorer');
     this.notice=document.createElement('nav');this.notice.className='network-visits';this.notice.setAttribute('aria-label','Demo Agent Mind connections');this.root.append(this.notice);
     this.buttons=Array.from({length:3},()=>{const button=document.createElement('button');button.type='button';button.addEventListener('click',()=>this.enter(button.dataset.id));this.notice.append(button);return button;});
     this.caption=document.createElement('small');this.caption.textContent=app.liveAgentNetwork?'Agent connections':'Demo network · no live player discovery';this.notice.prepend(this.caption);
@@ -35,26 +36,28 @@ export class ExternalView {
     for(const [node] of this.disabled)node.disabled=true;
     this.app.dashboard.locked=true;this.root.dataset.viewState='EXTERNAL_VIEW';
   }
+  liveGraph(){const a=this.app,d=a.agentDiscovery;return liveTopology(a.agentNetworkStatus?.context,d?.connections||[],d?.topologyReports||[]);}
   enter(id) {
-    // Live peer geometry is symbolic; visiting a real remote brain requires a later protocol.
-    if(this.app.liveAgentNetwork)return false;
+    if(this.app.liveAgentNetwork){if(this.app.primaryView&&this.app.primaryView!=='dashboard')return false;if(id===this.app.agentNetworkStatus?.context?.fingerprint&&this.locked){this.returnHome();return true;}this.visit.graph=this.liveGraph();}
     const a=this.app,n=a.timeline.network,index=n.peers.findIndex(peer=>peer.id===id);
     const peers=presentationFor(a.timeline,a.view.morph).peers;
+    const center=a.view.buffers.remote[index]?.center;if(!center)return false;
     const first=!this.locked, source=this.visit.selected;
     if(!this.visit.enter(id,{owner:this.owner(),connectedIds:peers.filter(p=>p.connected).map(p=>p.id),busy:Boolean(a.busy||a.pendingMutations||document.querySelector('dialog[open]'))}))return false;
     a.talkAbort?.abort();a.talkAbort=new AbortController();a.inputFeedback?.clear();
     this.source=source;
     if(first){
       this.savedNetwork=structuredClone({ownerStage:n.ownerStage,state:n.state,elapsed:n.elapsed,fade:n.fade,stopping:n.stopping,peers:n.peers});
-      this.savedPose=a.interaction.capturePose();this.savedSelection=a.view.selectedCanonical;this.entryCenter=[...REMOTE_CENTERS[index]];this.lockControls();
+      this.savedPose=a.interaction.capturePose();this.savedSelection=a.view.selectedCanonical;this.entryCenter=[...center];this.lockControls();
     }
     a.view.selectedCanonical=null;this.returning=false;this.panel.hidden=false;this.showNode();
     a.interaction.locked=true;
-    this.trip=new CameraTrip(this.pose(),{focus:REMOTE_CENTERS[index],scale:1/REMOTE_SCALE},{reduced:a.motion.matches});
+    this.trip=new CameraTrip(this.pose(),{focus:[...center],scale:1/REMOTE_SCALE},{reduced:a.motion.matches});
     this.returnButton.focus();return true;
   }
   showNode(){
     const node=this.visit.graph.get(this.visit.selected);if(!node)return;
+    if(this.app.liveAgentNetwork){this.panel.querySelector('h2').textContent=node.name;this.panel.querySelector('[data-public]').textContent='Agent Mind · Read-only';this.panel.querySelector('[data-source]').textContent='Symbolic brain · '+(node.direct?'Authenticated direct peer':'Reported identity');this.panel.querySelector('dl').replaceChildren();this.panel.querySelector('[data-connections]').textContent=node.topologyKnown?this.visit.graph.connections(node.id).length+' reported connections · signed snapshot':node.direct?'Direct connection · additional topology unavailable':'Remote topology not available';return;}
     this.panel.querySelector('h2').textContent=`${node.name} · Agent Mind`;
     this.panel.querySelector('[data-public]').textContent=`Public identity: ${node.publicIdentity||'Unavailable'}`;
     this.panel.querySelector('[data-source]').textContent=node.demo?'Demo brain and simulated public status. No live player data.':'Public network information';
@@ -66,6 +69,7 @@ export class ExternalView {
   }
   returnHome(immediate=false){
     if(!this.locked||this.returning||this.cancelHop)return;
+    if(this.app.liveAgentNetwork){const a=this.app;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;const home=this.liveGraph(),owner=a.agentNetworkStatus?.context?.fingerprint,neighbors=liveVisitPeers(home,owner),index=neighbors.findIndex(n=>n.id===this.visit.selected);if(this.externalGraph&&index>=0){a.view.focusBrain(null);a.timeline.network.setLivePeers(7,neighbors);a.view.buffers.setRemoteLayout(a.timeline.network.peers.length);a.view.focus=[...a.view.buffers.remote[index].center];a.view.focusScale=1/REMOTE_SCALE;this.externalGraph=false;}this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});this.returnFromPose=a.interaction.capturePose();return;}
     if(this.externalGraph&&this.trip&&!this.trip.done){
       this.cancelHop=true;this.visit.selected=this.source;this.source=null;this.showNode();
       this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||this.app.motion.matches});return;
@@ -77,7 +81,8 @@ export class ExternalView {
   }
   tick(delta){
     const a=this.app;
-    if(this.locked&&!this.returning&&(!this.visit.valid(this.owner())||a.timeline.network.stopping||(this.source&&!this.visit.graph.connections(this.source).some(node=>node.id===this.visit.selected))))this.returnHome(true);
+    if(a.liveAgentNetwork&&this.locked&&!this.returning&&(!this.liveCheckedAt||Date.now()-this.liveCheckedAt>=500)){this.liveCheckedAt=Date.now();this.visit.graph=this.liveGraph();const node=this.visit.graph.get(this.visit.selected);if(!node||!this.visit.valid(this.owner()))this.returnHome(true);else if(this.externalGraph&&!this.visit.transitioning){a.timeline.network.setLivePeers(7,liveVisitPeers(this.visit.graph,node.id));this.showNode();}}
+    if(this.locked&&!this.returning&&(!this.visit.valid(this.owner())||a.timeline.network.stopping||(!a.liveAgentNetwork&&this.source&&!this.visit.graph.connections(this.source).some(node=>node.id===this.visit.selected))))this.returnHome(true);
     if(!this.trip)return;
     if(a.motion.matches)this.trip.duration=0;
     const pose=this.trip.tick(delta);a.view.focus=pose.focus;a.view.focusScale=pose.scale;
@@ -92,7 +97,7 @@ export class ExternalView {
     // Rebase the visited Agent Mind to the origin using the same morphology.
     a.view.focusBrain(this.visit.selected);
     a.view.focus=[0,0,0];a.view.focusScale=1;
-    a.timeline.network.configure(7,this.visit.graph.connections(this.visit.selected));a.timeline.network.start();
+    if(a.liveAgentNetwork)a.timeline.network.setLivePeers(7,liveVisitPeers(this.visit.graph,this.visit.selected));else{a.timeline.network.configure(7,this.visit.graph.connections(this.visit.selected));a.timeline.network.start();}
     this.externalGraph=true;this.visit.settled();a.interaction.locked=false;
   }
   restore(){
@@ -104,7 +109,7 @@ export class ExternalView {
     for(const [node,inert] of this.controls){node.inert=inert;node.classList.remove('external-dim');}
     for(const [node,disabled] of this.disabled)node.disabled=disabled;
     a.dashboard.locked=false;this.root.dataset.viewState='NORMAL_VIEW';this.panel.hidden=true;this.visit.exit();this.returning=false;this.externalGraph=false;
-    this.savedFocus?.focus?.();
+    this.savedFocus?.focus?.();if(a.liveAgentNetwork&&!a.disposed){a.refreshNetwork();void a.refreshState();}
   }
   refresh(){
     const a=this.app,peers=presentationFor(a.timeline,a.view.morph).peers;

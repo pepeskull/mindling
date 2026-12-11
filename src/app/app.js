@@ -1,3 +1,5 @@
+import {quantumImprint} from '../ui/quantum-imprint.js';
+import {LiveNetworkBubbles} from '../ui/live-network-bubbles.js';
 import { PaymentClient } from '../payment/payment-client.js';
 import { TopUp } from '../payment/top-up.js';
 import { ENERGY_INTERVAL } from '../economy/energy.js';
@@ -97,6 +99,7 @@ export class MindlingApp extends EvolutionPreview {
       return inspectLegacySeal(this.db,mind.id);
     } });
     if (this.disposed) return;
+    this.mountNetworkDetails();this.bubbles=new LiveNetworkBubbles(this);
     this.knowledgePanel=bindKnowledgePanel(this,this.listeners.signal);
     this.dashboard.setStorageStatus(true);
     this.topUp = new TopUp(this.paymentClient,this.listeners.signal);
@@ -323,11 +326,22 @@ export class MindlingApp extends EvolutionPreview {
     this.renderDiscovery();
   }
 
+  mountNetworkDetails(){
+    const root=document.querySelector('#network-view'),panel=document.querySelector('[data-agent-discovery]');if(!root||!panel)return;
+    const details=document.createElement('section');details.className='network-activity glass-panel';details.dataset.agentNetworkDetails='';details.hidden=true;
+    details.innerHTML='<header><div><p class="integration-eyebrow">QUANTUM NETWORK</p><h2>Social Network</h2></div><strong data-network-summary></strong></header><div class="network-activity-grid"><section class="compact-section agent-discovery"><h2>Discovered Minds</h2><ul data-all-discovered></ul></section><div data-network-history></div></div>';
+    root.prepend(details);details.querySelector('[data-network-history]').append(document.querySelector('[data-agent-conversations]'),document.querySelector('[data-agent-knowledge]'));
+    panel.querySelector('h2').textContent='Social Network';panel.querySelector('.agent-discovery-privacy').remove();
+    const footer=document.createElement('div');footer.className='social-network-footer';footer.innerHTML='<small data-network-learned></small><button type="button" data-network-details>Network details <span aria-hidden="true">›</span></button>';panel.append(footer);
+    footer.querySelector('button').addEventListener('click',()=>document.querySelector('[data-view="network"]').click(),{signal:this.listeners.signal});
+    document.querySelector('.social-status').classList.add('social-status-compact');
+    window.addEventListener('resize',()=>this.renderDiscovery(),{signal:this.listeners.signal});
+  }
   renderPilotAccess(){
-    const panel=document.querySelector('[data-agent-discovery]');if(!panel)return;
-    let host=panel.querySelector('[data-pilot-access]');if(!host){host=document.createElement('div');host.dataset.pilotAccess='';const label=document.createElement('p');label.textContent='Production pilot · isolated test identities · preloaded synthetic knowledge';const form=document.createElement('form');const input=document.createElement('input');input.type='password';input.placeholder='Pilot access token';input.setAttribute('aria-label','Pilot access token');input.autocomplete='off';const button=document.createElement('button');button.type='submit';button.textContent='Authorize pilot';const status=document.createElement('small');form.append(input,button,status);const report=document.createElement('p');report.dataset.pilotReport='';const copy=document.createElement('button');copy.type='button';copy.textContent='Copy network report';copy.addEventListener('click',()=>{const d=this.pilotDiscovery;if(!d)return;void navigator.clipboard.writeText(JSON.stringify({version:'V4.4.9',mindling:this.state.mind.name,connected:d.connections.length,redisMode:d.discoveryMode,measurements:d.meter.snapshot(),stats:d.stats,paths:d.links,memories:this.state.mind.memories.length,received:this.state.mind.memories.filter(m=>m.exchangeOrigin).length},null,2)).catch(()=>{});},{signal:this.listeners.signal});const collaboration=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Collaborative investigations';const history=document.createElement('div');history.dataset.pilotCollaboration='';collaboration.append(summary,history);host.append(label,form,report,copy,collaboration);panel.prepend(host);form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await authorizePilot(input.value);this.pilotAccess=input.value;savePilotToken(this.pilotAccess);input.value='';this.pilotDiscovery?.stop();this.pilotDiscovery=null;this.syncAgentNetwork();}catch{status.textContent='Pilot authorization failed.';}finally{button.disabled=false;}},{signal:this.listeners.signal});}
+    const panel=document.querySelector('[data-agent-network-details]');if(!panel)return;
+    let host=panel.querySelector('[data-pilot-access]');if(!host){host=document.createElement('div');host.dataset.pilotAccess='';const label=document.createElement('p');label.textContent='Production pilot · isolated test identities · preloaded synthetic knowledge';const form=document.createElement('form');const input=document.createElement('input');input.type='password';input.placeholder='Pilot access token';input.setAttribute('aria-label','Pilot access token');input.autocomplete='off';const button=document.createElement('button');button.type='submit';button.textContent='Authorize pilot';const status=document.createElement('small');form.append(input,button,status);const report=document.createElement('p');report.dataset.pilotReport='';const copy=document.createElement('button');copy.type='button';copy.textContent='Copy network report';copy.addEventListener('click',()=>{const d=this.pilotDiscovery;if(!d)return;void navigator.clipboard.writeText(JSON.stringify({version:'V4.4.9.2',mindling:this.state.mind.name,connected:d.connections.length,redisMode:d.discoveryMode,measurements:d.meter.snapshot(),stats:d.stats,paths:d.links,memories:this.state.mind.memories.length,received:this.state.mind.memories.filter(m=>m.exchangeOrigin).length},null,2)).catch(()=>{});},{signal:this.listeners.signal});const collaboration=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Collaborative investigations';const history=document.createElement('div');history.dataset.pilotCollaboration='';collaboration.append(summary,history);host.append(label,form,report,copy,collaboration);panel.append(host);form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;try{await authorizePilot(input.value);this.pilotAccess=input.value;savePilotToken(this.pilotAccess);input.value='';this.pilotDiscovery?.stop();this.pilotDiscovery=null;this.syncAgentNetwork();}catch{status.textContent='Pilot authorization failed.';}finally{button.disabled=false;}},{signal:this.listeners.signal});}
     host.querySelector('form').hidden=Boolean(this.pilotAccess)&&this.agentDiscovery.state!=='unavailable';
-    const d=this.pilotDiscovery,mind=this.state?.mind;if(d){const s=d.stats,t=d.meter.snapshot().total;host.querySelector('[data-pilot-report]').textContent='V4.4.9 · '+d.connections.length+' connected · Redis '+d.discoveryMode+' · '+t.redisRequests+' REST / '+t.luaCalls+' Lua · '+s.deepTurns+' investigation turns / '+s.deepReviews+' reviews · '+mind.memories.filter(m=>m.exchangeOrigin).length+' learned memories';}
+    const d=this.pilotDiscovery,mind=this.state?.mind;if(d){const s=d.stats,t=d.meter.snapshot().total;host.querySelector('[data-pilot-report]').textContent='V4.4.9.2 · '+d.connections.length+' connected · Redis '+d.discoveryMode+' · '+t.redisRequests+' REST / '+t.luaCalls+' Lua · '+s.deepTurns+' investigation turns / '+s.deepReviews+' reviews · '+mind.memories.filter(m=>m.exchangeOrigin).length+' learned memories';}
     const history=host.querySelector('[data-pilot-collaboration]');const events=Object.values(mind?.networkRelationships||{}).flatMap(r=>(r.events||[]).map(e=>({...e,peer:r.id}))).sort((a,b)=>b.at-a.at).slice(0,12);const review=(mind?.networkReviewEvidence||[]).slice(-5);const key=JSON.stringify([events.map(e=>e.id),review.map(r=>r.hash)]);if(history.dataset.key!==key){history.dataset.key=key;history.replaceChildren(...[...events.map(e=>e.peer+' · '+e.kind+' · '+e.text),...review.map(r=>'Review only · '+r.concept+' · '+r.content)].map(text=>{const p=document.createElement('p');p.textContent=text;return p;}));}
   }
 
@@ -336,7 +350,7 @@ export class MindlingApp extends EvolutionPreview {
     if(!panel)return;
     const discovery=this.agentDiscovery,active=Boolean(this.agentNetworkStatus.context);
     panel.hidden=!active;
-    const pilot=this.state?.mind?.networkPilot===true;const pilotPanel=panel.querySelector('[data-pilot-access]');if(pilotPanel)pilotPanel.hidden=!pilot;
+    const pilot=this.state?.mind?.networkPilot===true;const details=document.querySelector('[data-agent-network-details]');if(details)details.hidden=!active;const pilotPanel=details?.querySelector('[data-pilot-access]');if(pilotPanel)pilotPanel.hidden=!pilot;
     if(pilot&&active)this.renderPilotAccess();
     this.renderConversations();
     this.knowledgePanel?.render();
@@ -347,18 +361,28 @@ export class MindlingApp extends EvolutionPreview {
     const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='sleeping'?'Network resting':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
+    if(details)details.querySelector('[data-network-summary]').textContent=label;
+    const learned=panel.querySelector('[data-network-learned]');if(learned)learned.textContent=(this.state?.mind?.memories||[]).filter(m=>m.exchangeOrigin).length+' learned memories';
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
     const message=pilot&&!this.pilotAccess?'Authorize production pilot to discover peers':discovery.state==='unavailable'?(discovery.error||'Discovery unavailable · retrying automatically'):connected.length?(pilot?'Authenticated P2P · Redis '+(discovery.discoveryMode||'active'):'Mutual Q-DNA handshake verified'):peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
-    if(count.textContent!==String(peers.length))count.textContent=String(peers.length);
-    if(notice.textContent!==message)notice.textContent=message;
+    const shortLabel=connected.length+' connected';if(count.textContent!==shortLabel)count.textContent=shortLabel;
+    const compactMessage=pilot&&!this.pilotAccess?'Authorize in Network details':connected.length?'Q-DNA verified':message;if(notice.textContent!==compactMessage)notice.textContent=compactMessage;
     const list=panel.querySelector('[data-discovery-peers]');
-    const key=JSON.stringify(peers.map(p=>[p.fingerprint,p.shared,p.pathways,linked.has(p.fingerprint),discovery.willing.includes(p.fingerprint)]));
-    if(this.discoveryRenderKey!==key){this.discoveryRenderKey=key;list.replaceChildren(...peers.map(p=>{
-      const row=document.createElement('li'),icon=document.createElement('span'),copy=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
-      icon.className='agent-discovery-imprint';icon.setAttribute('aria-hidden','true');name.textContent=p.id;meta.textContent=p.shared?.length?'Shared pathways · '+p.shared.join(' · '):(p.pathways||[]).join(' · ')||'Agent Mind';
-      const state=document.createElement('small');state.className='agent-handshake-state';state.textContent=linked.has(p.fingerprint)?'Connected · mutual consent':discovery.willing.includes(p.fingerprint)?'Handshake pending':'Not selected';if(linked.has(p.fingerprint))row.dataset.connected='true';
-      copy.append(name,meta,state);row.append(icon,copy);return row;
-    }));}
+    const ordered=[...peers].sort((a,b)=>Number(linked.has(b.fingerprint))-Number(linked.has(a.fingerprint))||a.id.localeCompare(b.id));
+    const limit=window.innerHeight<650?0:window.innerHeight<810?1:2;
+    const key=JSON.stringify([limit,ordered.map(p=>[p.fingerprint,p.shared,p.pathways,linked.has(p.fingerprint),discovery.willing.includes(p.fingerprint)])]);
+    if(this.discoveryRenderKey!==key){this.discoveryRenderKey=key;
+      const rowFor=(p,compact=false)=>{
+        const row=document.createElement('li'),icon=quantumImprint(p.fingerprint),copy=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
+        name.textContent=p.id;meta.textContent=p.shared?.length?p.shared.join(' · '):(p.pathways||[]).join(' · ')||'Agent Mind';
+        const state=document.createElement('small');state.className='agent-handshake-state';state.textContent=linked.has(p.fingerprint)?'Connected':discovery.willing.includes(p.fingerprint)?'Handshake pending':'Discovered';if(linked.has(p.fingerprint))row.dataset.connected='true';
+        copy.append(name,meta);if(!compact)copy.append(state);else{const dot=document.createElement('span');dot.className='network-peer-dot';dot.title=state.textContent;row.append(dot);}
+        row.prepend(icon,copy);return row;
+      };
+      list.replaceChildren(...ordered.slice(0,limit).map(p=>rowFor(p,true)));
+      if(ordered.length>limit){const more=document.createElement('li');more.className='network-peer-more';more.textContent='+'+(ordered.length-limit)+' others';list.append(more);}
+      details?.querySelector('[data-all-discovered]').replaceChildren(...ordered.map(p=>rowFor(p)));
+    }
   }
 
   renderConversations() {
@@ -386,11 +410,12 @@ export class MindlingApp extends EvolutionPreview {
   }
 
   refreshNetwork() {
+    if(this.external?.locked){this.external.refresh();if(this.bubbles?.items.size)this.bubbles.clear();return;}
     const n=this.timeline.network;
     const connections=this.agentNetworkStatus?.context&&this.agentDiscovery?this.agentDiscovery.connections:[];
     n.setLivePeers(this.timeline.stage,connections.map(p=>({...p,id:p.fingerprint,name:p.id,stage:7,lifeState:'ALIVE',demo:false,connections:[]})));
     if(this.agentDiscovery&&n.liveMode)n.setLiveTraffic(this.agentDiscovery.traffic);
-    this.external?.refresh();
+    this.external?.refresh();this.bubbles?.update();
   }
 
   destroy() {
@@ -398,7 +423,7 @@ export class MindlingApp extends EvolutionPreview {
     stopLearning(this);
     this.agentDiscovery.stop();if(this.agentDiscovery!==this.legacyDiscovery)this.legacyDiscovery.stop();
     clearInterval(this.lifeTimer);clearInterval(this.energyTimer); this.listeners.abort(); this.stabilityRow?.remove();
-    this.cognition.destroy();this.onboarding?.hide(); this.db.close(); document.querySelector('#app')?.classList.remove('gameplay-mode');
+    this.bubbles?.destroy();this.cognition.destroy();this.onboarding?.hide(); this.db.close(); document.querySelector('#app')?.classList.remove('gameplay-mode');
     super.destroy();
   }
 }

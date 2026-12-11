@@ -113,6 +113,7 @@ export class RenderBuffers {
       const peer=network.peers[index],visibility=morph.stage===7&&peer?.stage===7?peer.visibility*network.fade:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
       if(!peer?.id||!visibility){this.radii.fill(0,start,start+BUDGET.remoteNeurons);return;}
       this.writeBrain(this.identities.get(peer.id),start,center,REMOTE_SCALE,visibility,elapsed,reduced);
+      if(!reduced&&(peer.reaction>0||peer.localReaction>0)&&this.pulseCount<BUDGET.impulses){const k=this.pulseCount++*3;this.pulses.set(peer.localReaction>0?[0,0,0]:center,k);}
       const length=peer.link*network.fade;
       for(let s=0;s<32&&length>0;s++){const k=this.networkCount++*6;curve(this.networkLines,k,0,0,0,...center,s/32*length,.7);curve(this.networkLines,k+3,0,0,0,...center,(s+1)/32*length,.7);}
       if(!reduced)for(const progress of [peer.outgoing,peer.incoming])if(progress>=0&&this.pulseCount<BUDGET.impulses)curve(this.pulses,this.pulseCount++*3,0,0,0,...center,progress,.7);
@@ -279,6 +280,15 @@ export class EvolutionScene {
     this.buffers.segmentCount = this.centralSegments; this.buffers.animate(this.morph, network, elapsed, this.reduced, this.hideCanonicalCenter);
     this.updateCanonicalBuffers();
     if(this.useSharedFraming)this.updateFraming(network);
+    this.liveFit=1;
+    if(network.liveMode&&network.peers.some(p=>p.id&&p.link>0)&&!this.useSharedFraming){
+      // Leave space for the actual brain, its name and a floating message.
+      // Original perspective/canvas framing was designed for three peers.
+      const radius=Math.max(2,...this.buffers.remote.filter((_,i)=>network.peers[i]?.id).map(p=>Math.hypot(...p.center)+.8));
+      const portrait=this.width<this.height?Math.min(1,this.width/this.height*1.3):1;
+      if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;this.liveFit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*this.interaction.zoom*portrait));}
+      else{const base=Math.min(this.width/7.8,this.height/5.3)*this.interaction.zoom;this.liveFit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
+    }
     if (this.three) this.renderThree(elapsed, network, appearance); else this.renderCanvas(elapsed, network);
   }
   renderThree(elapsed, network, appearance) {
@@ -286,7 +296,7 @@ export class EvolutionScene {
     const b = this.buffers;
     this.root.rotation.set(this.interaction.rotation.x, this.interaction.rotation.y, 0);
     const framing = this.width < this.height ? Math.min(1, this.width / this.height * 1.3) : 1;
-    this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
+    this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing*(this.liveFit||1)) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
     const shift=new this.three.Vector3(...this.focus).applyEuler(this.root.rotation).multiplyScalar(-this.root.scale.x);this.root.position.copy(shift);
     this.soma.count=BUDGET.neurons+b.remote.length*BUDGET.remoteNeurons;
     for (let i = 0; i < this.soma.count; i++) {
@@ -306,7 +316,7 @@ export class EvolutionScene {
     const ax=array[k]-this.focus[0],ay=array[k+1]-this.focus[1],az=array[k+2]-this.focus[2];
     const x = ax * Math.cos(ry) + az * Math.sin(ry), z = -ax * Math.sin(ry) + az * Math.cos(ry);
     const y = ay * Math.cos(rx) - z * Math.sin(rx);
-    const scale = this.focusScale*(this.useSharedFraming ? this.framing.unit * this.framing.zoom : Math.min(this.width / 7.8, this.height / 5.3) * this.interaction.zoom);
+    const scale = this.focusScale*(this.useSharedFraming ? this.framing.unit * this.framing.zoom : Math.min(this.width / 7.8, this.height / 5.3) * this.interaction.zoom*(this.liveFit||1));
     out[offset] = this.width / 2 + x * scale; out[offset + 1] = this.height / 2 - y * scale;
     return scale;
   }
@@ -337,6 +347,10 @@ export class EvolutionScene {
   }
   pickCanonical(event) { const hit=this.pickCanonicalElement(event);return hit?.type==='neuron'?hit.id:null; }
   // Project the same remote geometry used for rendering, including camera/root transforms.
+  projectCenter(){
+    const point=new Float32Array(2);let x,y,visible=true;if(this.three){const v=new this.three.Vector3(0,0,0).applyMatrix4(this.root.matrixWorld).project(this.camera);x=(v.x+1)*this.width/2;y=(1-v.y)*this.height/2;visible=v.z>=-1&&v.z<=1;}else{this.project([0,0,0],0,point);[x,y]=point;}
+    return {x,y:y-Math.min(this.height*.19,95),visible};
+  }
   projectRemote(index) {
     const remote = this.buffers.remote[index], point = new Float32Array(2);
     const project = position => {
@@ -354,6 +368,9 @@ export class EvolutionScene {
     }
     return { x: center.x, y: top - 9,centerY:center.y,radius:Math.max(18,center.y-top), visible: center.visible };
   }
+  // CSS size can differ from the logical renderer resolution. Always anchor
+  // DOM overlays to the actual painted canvas, not the backing buffer.
+  projectToHost(point){const rect=this.canvas.getBoundingClientRect(),host=this.host.getBoundingClientRect();return {...point,x:rect.left-host.left+point.x*rect.width/this.width,y:rect.top-host.top+point.y*rect.height/this.height};}
   pickPeer(event) {
     const rect=this.canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*this.width/rect.width,y=(event.clientY-rect.top)*this.height/rect.height;
     return this.labelPeers?.find((peer,index)=>{
@@ -376,10 +393,10 @@ export class EvolutionScene {
       label.textContent=peer ? `${peer.name}${peer.demo?' · Demo':''}` : '';label.disabled=!peer?.connected||Boolean(this.interaction.locked);
       label.setAttribute('aria-label',`Visit ${peer?.name||'Mindling'} — Agent Mind, ${BUDGET.remoteNeurons} visual neurons${peer?.demo?', demo network':''}`);
       if(!peer||peer.visibility<=.01){label.hidden=true;return;}
-      const anchor=this.projectRemote(index);
-      label.hidden=!anchor.visible||anchor.x<0||anchor.x>this.width||anchor.y<0||anchor.y>this.height;
+      const anchor=this.projectToHost(this.projectRemote(index)),width=this.host.clientWidth,height=this.host.clientHeight;
+      label.hidden=!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height;
       if(label.hidden)return;
-      const half=label.offsetWidth/2,x=Math.max(half,Math.min(this.width-half,anchor.x));let y=Math.max(20,anchor.y);
+      const half=label.offsetWidth/2,x=Math.max(half,Math.min(width-half,anchor.x));let y=Math.max(20,anchor.y);
       for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(y-other.y)<22)y=other.y-22;
       placed.push({x,y,half});label.style.left=`${x}px`;label.style.top=`${y}px`;label.style.opacity=String(peer.visibility);
     });

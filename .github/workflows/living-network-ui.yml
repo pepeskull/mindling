@@ -1,0 +1,30 @@
+name: Living Network UI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/app/**'
+      - 'src/network/**'
+      - 'src/ui/**'
+      - 'src/preview/**'
+      - 'css/**'
+      - 'tests/living-network-browser.py'
+      - '.github/workflows/living-network-ui.yml'
+  push:
+    branches: [feat/qdna-v4-4-9-2-living-network]
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/living-network-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: living-network-ui
+          path: /tmp/living-network-ui/
