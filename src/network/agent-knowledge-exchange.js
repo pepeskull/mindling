@@ -1,6 +1,6 @@
 // V4.4 foundation: signed, bounded exchange envelopes. No automatic disclosure.
 import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
-import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
+import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantumAsync} from '../identity/qdna-crypto.js';
 import {canonicalNetworkHeader,networkSigningInput,parseNetworkHeader,assertNetworkCertificateScope} from './agent-network-protocol.js';
 import {canonicalMemoryProof,verifyPortableMemories} from '../identity/qdna-portable-memory.js';
 import {DISCOVERY_PATHWAYS} from './agent-presence.js';
@@ -51,7 +51,7 @@ export async function verifyExchange(wire,{scope,recipient,now=Date.now()}={}){
  const profile=canonicalProfile(h.kind,wire.profile,cert.manifest,h.createdAt);
  if(profile.scope!==scope||await sha384(JSON.stringify(profile))!==h.payloadDigest)throw Error('Exchange scope or digest mismatch');
  const bytes=utf8(networkSigningInput(h,now,scope)),key=await crypto.subtle.importKey('jwk',cert.manifest.keys.classical,P256,false,['verify']);
- if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!verifyPostQuantum(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid exchange signatures');
+ if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!await verifyPostQuantumAsync(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid exchange signatures');
  if(h.kind==='memory-offer')await verifyPortableMemories({memoryProofs:[profile.proof]},wire.certificate);
  return Object.freeze({...h,profile,mindlingId:cert.manifest.mindlingId});
 }

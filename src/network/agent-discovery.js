@@ -1,4 +1,4 @@
-import {recordBubble,knowledgeBubble} from './live-network-events.js';
+import {recordBubble,knowledgeBubble,conversationBubble} from './live-network-events.js';
 import {makePresence,verifyPresence,rankDiscovered,MAX_PEERS,MAX_PRESENCE_BYTES} from './agent-presence.js';
 
 import {willingPeers,makeHandshake,mutualConnection} from './agent-handshake.js';
@@ -63,7 +63,7 @@ export class AgentDiscovery {
       if(profile.action==='observe'?data.accepted!==false:data.accepted!==true||!messages.some(m=>m.id===id))throw Error('Conversation acknowledgement invalid');
       if(!active())throw Error('Conversation canceled');
       const prior=new Set((this.conversations.get(peer.fingerprint)||[]).map(m=>m.id));
-      for(const m of messages)if(!prior.has(m.id)){const direction=m.sender===context.fingerprint?'outgoing':'incoming';this.traffic.push({peer:peer.fingerprint,direction,id:m.id,at:this.clock(),until:this.clock()+1400});this.bubbleTraffic=recordBubble(this.bubbleTraffic,{peer:peer.fingerprint,direction,id:m.id,text:messageText(m.profile),kind:'Conversation'},this.clock());}
+      for(const m of messages)if(!prior.has(m.id)){const direction=m.sender===context.fingerprint?'outgoing':'incoming';this.traffic.push({peer:peer.fingerprint,direction,id:m.id,at:this.clock(),until:this.clock()+1400});const detail=conversationBubble(m.profile);if(detail)this.bubbleTraffic=recordBubble(this.bubbleTraffic,{peer:peer.fingerprint,direction,id:m.id,...detail},this.clock());}
       this.traffic=this.traffic.slice(-18);
       this.conversations.set(peer.fingerprint,messages);
       return messages;

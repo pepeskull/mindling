@@ -7,6 +7,7 @@ import {assessKnowledge,receivedMemory,appendReceivedMemory,memoryTopicCompatibl
 import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {originPathways} from '../pathways/pathways.js';
 import {retainReviewEvidence} from './agent-review-evidence.js';
+import {memoryLabel} from './live-network-events.js';
 
 const MAX_LOG=40,MAX_RECORDS=256;
 const exchangeVerifiers=new WeakMap();
@@ -140,7 +141,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
      });
      decision=decisionFor(saved.mind,message)?.decision||decision;
     }
-    emit({id:message.id,at:Date.now(),direction:'incoming',peer:peer.id,decision,content:String(original.content).slice(0,2000)});
+    emit({id:message.id,at:Date.now(),direction:'incoming',peer:peer.id,decision,concept:memoryLabel(original),content:String(original.content).slice(0,2000)});
    }
    // An acceptance is never emitted until the local seal and memory commit together.
    const receipt=await sign('memory-receipt',{scope,topic,offerId:message.id,proofHash:message.profile.proof.hash,decision});
@@ -182,7 +183,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  if((pending.lastAttemptAt||pending.sentAt)&&now-(pending.lastAttemptAt||pending.sentAt)<90000){skippedOffers++;return {work:true,failed:false,skippedOffers};}
  const result=await submit(pending.wire);
  if(result===null)return {work:true,failed:true,skippedOffers};
- const event={id:pending.offerId,at:Date.now(),direction:'outgoing',peer:peer.id,decision:'offered',content:pending.content};
+ const event={id:pending.offerId,at:Date.now(),direction:'outgoing',peer:peer.id,decision:'offered',concept:memoryLabel(JSON.parse(pending.wire.profile.proof.snapshot)[2]),content:pending.content};
  await write(s=>{
   const item=list(s.mind.networkPending).find(x=>x.offerId===pending.offerId);
   if(item){item.lastAttemptAt=event.at;if(!item.sentAt){item.sentAt=event.at;history(s.mind,event);}}return s;

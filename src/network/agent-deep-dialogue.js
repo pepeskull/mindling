@@ -1,3 +1,4 @@
+import {investigationBubble} from './live-network-events.js';
 // Durable six-turn investigations, signed again on retry/reconnect. Stable
 // per-thread IDs make duplicate delivery idempotent. No canonical memories
 // are written by this module; a review is an explicitly unverified hypothesis.
@@ -30,7 +31,7 @@ export class DeepDialogue{
   if(incoming)l.stats.verified++;
   if(p.kind==='review'){l.stats.reflections++;l.stats.deepReviews++;if(p.relation.type==='possible-conflict')l.stats.deepConflicts++;}
   if(p.kind==='question'&&p.parent)l.stats.deepFollowups++;
-  l.pulse(incoming?'incoming':'outgoing',p.id,p.kind==='acknowledge'?null:{text:deepText(p),kind:'Investigation · '+p.kind});l.onChange();
+  l.pulse(incoming?'incoming':'outgoing',p.id,investigationBubble(p));l.onChange();
  }
  async send(p,{repeat=false}={}){
   const l=this.link;if(!this.session.active())return false;
@@ -75,7 +76,9 @@ export class DeepDialogue{
   // Ack was persisted before send; a reconnect can recover a lost ack via
   // duplicate review. Completed threads never create new canonical claims.
   if(Object.values(threads).some(t=>now-t.at<NEW_INVESTIGATION_INTERVAL))return;
+  if(l.scope==='pilot'&&now<(this.nextSearchAt||0))return;
   const p=await nextDeepQuestion(mind,l.peer.fingerprint,l.context.fingerprint,r,l.inventory?.remote);
+  if(l.scope==='pilot')this.nextSearchAt=now+(p?45000:90000);
   if(p)await this.send(p);
  }
 }

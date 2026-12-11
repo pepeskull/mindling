@@ -1,4 +1,4 @@
-import {activeBubbles,bubbleReadMs} from '../network/live-network-events.js';
+import {activeBubbles,bubbleReadMs,bubbleKey} from '../network/live-network-events.js';
 export class LiveNetworkBubbles{
  constructor(app){this.app=app;this.host=app.view.host;this.layer=document.createElement('div');this.layer.className='live-neural-messages';this.layer.setAttribute('aria-hidden','true');this.host.append(this.layer);this.items=new Map();this.seen=new Map();}
  clear(){if(this.items.size)this.layer.replaceChildren();this.items.clear();this.skipBefore=Date.now();}
@@ -7,15 +7,16 @@ export class LiveNetworkBubbles{
   if(!d||!a.agentNetworkStatus?.context||a.external?.locked||a.scenePaused||document.hidden||!v.width||!v.height){this.clear();return;}
   const peers=n.peers,links=peers.filter(p=>p.id&&p.link===1).map(p=>p.id),live=new Set(links);
   for(const [key,until] of this.seen)if(until<=now)this.seen.delete(key);
-  for(const [sender,item] of this.items)if(item.readUntil<=now||!live.has(item.event.peer)){item.root.remove();this.items.delete(sender);}
-  const keyOf=e=>e.peer+'|'+e.direction+'|'+e.id;
-  const events=activeBubbles((d.bubbleTraffic||[]).filter(e=>e.at>=(this.skipBefore||0)&&!this.seen.has(keyOf(e))),links,now,16);
-  for(const e of events){if(this.items.size>=3)break;if(this.items.has(e.sender))continue;
+  for(const [sender,item] of this.items)if(item.readUntil<=now||!live.has(item.event.peer)){item.root.remove();this.items.delete(sender);this.nextMessageAt=now+650;}
+  // Do not create simultaneous bubbles. A short gap separates messages.
+  const events=this.items.size||now<(this.nextMessageAt||0)?[]:activeBubbles((d.bubbleTraffic||[]).filter(e=>e.at>=(this.skipBefore||0)&&!this.seen.has(bubbleKey(e))),links,now,1);
+  for(const e of events){
    const root=document.createElement('div');root.className='live-neural-bubble';root.dataset.direction=e.direction;
    const text=document.createElement('p');text.textContent=e.text;root.append(text);root.title=e.kind;this.layer.append(root);
-   this.items.set(e.sender,{event:e,root,readUntil:now+bubbleReadMs(e.text),width:0,height:0});this.seen.set(keyOf(e),e.until);
+   this.items.set(e.sender,{event:e,root,readUntil:now+bubbleReadMs(e.text),width:0,height:0});this.seen.set(bubbleKey(e),e.until);
   }
   while(this.seen.size>256)this.seen.delete(this.seen.keys().next().value);
+  if(!this.items.size)return;
   const used=[],width=this.host.clientWidth,height=this.host.clientHeight;
   if(width<220||height<160){this.clear();return;}
   const clamp=(x,l,r)=>Math.max(l,Math.min(Math.max(l,r),x));

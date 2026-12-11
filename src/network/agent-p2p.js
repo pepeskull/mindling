@@ -1,4 +1,4 @@
-import {recordBubble,knowledgeBubble} from './live-network-events.js';
+import {recordBubble,knowledgeBubble,conversationBubble} from './live-network-events.js';
 // V4.4.3 experimental sandbox transport. A connected data channel never
 // calls the signaling API. All application messages remain hybrid signed.
 import {signP2P,verifyP2P,sessionNonce,ROOM} from './agent-p2p-proof.js';
@@ -199,11 +199,11 @@ export class AgentP2P {
  rememberConversation(wires,messages,direction){
   const m=messages.at(-1);this.seen.add(m.id);if(this.seen.size>256)this.seen.delete(this.seen.values().next().value);
   this.transcript=wires;this.messages=messages;this.conversations.set(this.peer.fingerprint,messages);
-  this.stats.conversations++;if(direction==='incoming')this.stats.verified++;this.pulse(direction,m.id,{text:messageText(m.profile),kind:'Conversation'});this.onChange();
+  this.stats.conversations++;if(direction==='incoming')this.stats.verified++;this.pulse(direction,m.id,conversationBubble(m.profile));this.onChange();
  }
  schedule(generation){
   clearTimeout(this.timer);
-  this.timer=setTimeout(()=>{void this.enqueue(async()=>{await this.tick(generation);if(this.current(generation))this.schedule(generation);},generation);},3000);
+  this.timer=setTimeout(()=>{void this.enqueue(async()=>{await this.tick(generation);if(this.current(generation))this.schedule(generation);},generation);},this.scope==='pilot'?3000+(parseInt((this.expectedPeer||this.peer?.fingerprint||'0').slice(0,4),16)%1700):3000);
  }
  async tick(generation){
   if(!this.current(generation)||this.channel?.readyState!=='open')return;
@@ -230,7 +230,7 @@ export class AgentP2P {
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id,knowledgeBubble(event));this.onKnowledge(event);}}});
-   if(this.scope==='pilot')this.nextExchangeAt=Date.now()+(exchange?.work?0:12000);
+   if(this.scope==='pilot')this.nextExchangeAt=Date.now()+(exchange?.work&&!exchange?.skippedOffers?4000:15000);
    }
    if(this.collaboration&&this.current(generation)&&this.active())await this.collaboration.tick(generation);
   }
