@@ -28,9 +28,10 @@ SETUP='''async()=>{
  a.state={mind:{id:own.id,name:'mindling1',stage:7,life:{lifeState:'ALIVE'},memories:[]}};
  a.agentDiscovery={peers,connections:peers,willing:peers.map(p=>p.fingerprint),state:'ready',traffic:[],bubbleTraffic:[],conversations:new Map(),topologyReports:[{sender:fp(2),createdAt:now,expiresAt:now+120000,neighbors:[peers[1],peers[2]]},{sender:fp(3),createdAt:now,expiresAt:now+120000,neighbors:[peers[0],peers[3]]}]};
  a.dashboard={locked:false};a.refreshState=async()=>{};a.primaryView='dashboard';a.motion=matchMedia('(prefers-reduced-motion: reduce)');
- a.host=document.querySelector('#scene');a.host.style.cssText='left:260px!important;top:80px!important;width:calc(100% - 560px)!important;height:calc(100% - 170px)!important;';
- a.interaction=new SceneInteraction();a.view=new EvolutionScene({interaction:a.interaction,reduced:true,fitDashboard:true});a.view.mount(a.host);a.view.select(7);a.view.resize(a.host.clientWidth,a.host.clientHeight);
- a.timeline={stage:7,network:new NetworkSimulation()};document.querySelector('#app').classList.add('gameplay-mode','dashboard-preview');
+ document.querySelector('#app').classList.add('gameplay-mode','dashboard-preview','original-preview-framing');document.querySelector('.dashboard-chrome').classList.remove('is-hidden');
+ a.host=document.querySelector('#scene');a.host.innerHTML='<div class="preview-layer preview-growth"></div>';a.host.style.cssText='left:260px!important;top:80px!important;width:calc(100% - 560px)!important;height:calc(100% - 170px)!important;';
+ const layer=a.host.querySelector('.preview-growth');a.interaction=new SceneInteraction();a.view=new EvolutionScene({interaction:a.interaction,reduced:true,fitDashboard:true,originalFraming:true});a.view.mount(layer);a.view.select(7);a.view.resize(layer.clientWidth,layer.clientHeight);
+ a.timeline={stage:7,network:new NetworkSimulation()};document.querySelector('[data-life-stage]').textContent='Agent Mind';document.querySelector('[data-energy-value]').textContent='32 / 32';document.querySelector('[data-profile-filename]').textContent='mindling1';
  a.external=new ExternalView(a);a.interaction.connect(a.host,{onTap:e=>a.external.tap(e)});
  a.integration=new IntegrationView(document.querySelector('#network-view'));
  a.mountNetworkDetails();a.bubbles=new LiveNetworkBubbles(a);a.renderDiscovery();a.refreshNetwork();
@@ -49,6 +50,8 @@ with sync_playwright() as p:
     page.route('https://**/*',lambda r:r.abort())
     page.goto(base)
     assert page.evaluate(SETUP)
+    expect(page.locator('.right-panel')).to_be_visible()
+    assert page.evaluate("getComputedStyle(document.querySelector('#dashboard')).opacity==='1'")
     assert page.locator('.right-panel [data-agent-discovery] li[data-connected]').count()==2
     expect(page.locator('.right-panel .network-peer-more')).to_have_text('+2 others')
     assert page.locator('.right-panel [data-agent-conversations]').count()==0
@@ -58,6 +61,7 @@ with sync_playwright() as p:
     page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'How are these mechanisms related?',at:Date.now(),until:Date.now()+7500}];step();}''')
     expect(page.locator('.live-neural-bubble')).to_be_visible()
     expect(page.locator('.live-neural-bubble p')).to_have_text('How are these mechanisms related?')
+    assert page.evaluate('''()=>{const v=a.view,anchor=v.projectToHost(v.projectRemote(0)),host=v.host.getBoundingClientRect(),label=v.labels[0].getBoundingClientRect(),bubble=document.querySelector('.live-neural-bubble').getBoundingClientRect();return Math.abs(label.left+label.width/2-host.left-anchor.x)<3&&bubble.bottom<=label.top+5;}''')
     page.screenshot(path=str(OUT/'dashboard.png'))
     # Label click and camera settlement use the actual controller, not a mock view.
     page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0002').click()
@@ -77,7 +81,7 @@ with sync_playwright() as p:
     expect(page.locator('.live-explorer')).not_to_be_visible()
     assert page.evaluate("!a.external.locked && a.view.buffers.focusedId===null && a.timeline.network.peers.filter(p=>p.id).length===4")
     page.set_viewport_size({'width':1280,'height':720})
-    page.evaluate('''()=>{a.view.resize(a.host.clientWidth,a.host.clientHeight);a.renderDiscovery();step();}''')
+    page.evaluate('''()=>{a.view.resize(a.view.host.clientWidth,a.view.host.clientHeight);a.renderDiscovery();step();}''')
     assert page.locator('.right-panel [data-agent-discovery] li[data-connected]').count()==1
     assert page.evaluate('''()=>{const p=document.querySelector('.right-panel');return p.scrollHeight<=p.clientHeight+1&&p.getBoundingClientRect().bottom<innerHeight-25;}''')
     page.screenshot(path=str(OUT/'compact.png'))

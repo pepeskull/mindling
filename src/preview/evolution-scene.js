@@ -359,6 +359,9 @@ export class EvolutionScene {
     }
     return { x: center.x, y: top - 9,centerY:center.y,radius:Math.max(18,center.y-top), visible: center.visible };
   }
+  // CSS size can differ from the logical renderer resolution. Always anchor
+  // DOM overlays to the actual painted canvas, not the backing buffer.
+  projectToHost(point){const rect=this.canvas.getBoundingClientRect(),host=this.host.getBoundingClientRect();return {...point,x:rect.left-host.left+point.x*rect.width/this.width,y:rect.top-host.top+point.y*rect.height/this.height};}
   pickPeer(event) {
     const rect=this.canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*this.width/rect.width,y=(event.clientY-rect.top)*this.height/rect.height;
     return this.labelPeers?.find((peer,index)=>{
@@ -381,10 +384,10 @@ export class EvolutionScene {
       label.textContent=peer ? `${peer.name}${peer.demo?' · Demo':''}` : '';label.disabled=!peer?.connected||Boolean(this.interaction.locked);
       label.setAttribute('aria-label',`Visit ${peer?.name||'Mindling'} — Agent Mind, ${BUDGET.remoteNeurons} visual neurons${peer?.demo?', demo network':''}`);
       if(!peer||peer.visibility<=.01){label.hidden=true;return;}
-      const anchor=this.projectRemote(index);
-      label.hidden=!anchor.visible||anchor.x<0||anchor.x>this.width||anchor.y<0||anchor.y>this.height;
+      const anchor=this.projectToHost(this.projectRemote(index)),width=this.host.clientWidth,height=this.host.clientHeight;
+      label.hidden=!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height;
       if(label.hidden)return;
-      const half=label.offsetWidth/2,x=Math.max(half,Math.min(this.width-half,anchor.x));let y=Math.max(20,anchor.y);
+      const half=label.offsetWidth/2,x=Math.max(half,Math.min(width-half,anchor.x));let y=Math.max(20,anchor.y);
       for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(y-other.y)<22)y=other.y-22;
       placed.push({x,y,half});label.style.left=`${x}px`;label.style.top=`${y}px`;label.style.opacity=String(peer.visibility);
     });

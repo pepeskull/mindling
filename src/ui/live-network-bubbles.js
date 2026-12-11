@@ -9,12 +9,12 @@ export class LiveNetworkBubbles{
   if(!d||!a.agentNetworkStatus?.context||a.external?.locked||a.scenePaused||document.hidden||!v.width||!v.height){if(this.items.size)this.clear();return;}
   const peers=n.peers,events=activeBubbles(d.bubbleTraffic||[],peers.filter(p=>p.id&&p.link===1).map(p=>p.id),now);
   const desired=new Set(events.map(e=>e.sender));for(const [sender,item] of this.items)if(!desired.has(sender)){item.root.remove();this.items.delete(sender);}
-  const used=[];const width=v.width,height=v.height;
+  const used=[];const width=this.host.clientWidth,height=this.host.clientHeight;
   if(width<220||height<160){this.clear();return;}
   for(const e of events){
    let item=this.items.get(e.sender);
    if(!item||item.id!==e.id){item?.root.remove();const root=document.createElement('div');root.className='live-neural-bubble';const kind=document.createElement('small'),text=document.createElement('p');kind.textContent=e.kind;text.textContent=e.text;root.append(kind,text);root.title=e.text;this.layer.append(root);item={id:e.id,root};this.items.set(e.sender,item);}
-   const index=peers.findIndex(p=>p.id===e.peer),anchor=e.sender==='self'?v.projectCenter():index>=0?v.projectRemote(index):null;
+   const index=peers.findIndex(p=>p.id===e.peer),point=e.sender==='self'?v.projectCenter():index>=0?v.projectRemote(index):null,anchor=point?v.projectToHost(point):null;
    if(!anchor||!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height){item.root.hidden=true;continue;}
    item.root.hidden=false;const w=item.root.offsetWidth,h=item.root.offsetHeight;const clamp=(x,l,r)=>Math.max(l,Math.min(Math.max(l,r),x));
    const x=clamp(anchor.x-w/2,8,width-w-8);let y=clamp(anchor.y-h-24,8,height-h-12);
