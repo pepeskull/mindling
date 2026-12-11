@@ -60,13 +60,18 @@ with sync_playwright() as p:
     assert page.locator('#network-view .integration-panel').count()==1
     assert page.locator('.right-panel .agent-discovery-imprint').first.evaluate('(n)=>n.innerHTML===expectedImprint')
     assert page.evaluate('''()=>{const p=document.querySelector('.right-panel'),r=p.getBoundingClientRect();return p.scrollHeight<=p.clientHeight+1&&r.bottom<innerHeight-30;}''')
-    page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'How are these mechanisms related?',at:Date.now(),until:Date.now()+7500}];step();}''')
+    page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'Learned: Behavior trees',at:Date.now(),until:Date.now()+7500}];step();}''')
     expect(page.locator('.live-neural-bubble')).to_be_visible()
-    expect(page.locator('.live-neural-bubble p')).to_have_text('How are these mechanisms related?')
+    expect(page.locator('.live-neural-bubble p')).to_have_text('Learned: Behavior trees')
     assert page.evaluate('''()=>{const b=document.querySelector('.live-neural-bubble').getBoundingClientRect(),label=a.view.labels[0].getBoundingClientRect(),host=a.view.host.getBoundingClientRect();return b.left>=host.left&&b.top>=host.top&&b.right<=host.right&&b.bottom<=host.bottom&&(b.bottom<=label.top+2||b.top>=label.bottom-2||b.right<=label.left||b.left>=label.right);}''')
     expect(page.locator('.right-panel .control-hint')).to_be_visible()
-    page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic.push({id:'two',peer:fp(2),direction:'incoming',kind:'Investigation',text:'Second message',at:Date.now(),until:Date.now()+45000});step();}''')
-    expect(page.locator('.live-neural-bubble p')).to_have_text('How are these mechanisms related?')
+    page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic.push({id:'two',peer:fp(3),direction:'incoming',kind:'Memory received',text:'Learned: Input buffering',at:Date.now(),until:Date.now()+45000});step();}''')
+    expect(page.locator('.live-neural-bubble p')).to_have_text('Learned: Behavior trees')
+    assert page.locator('.live-neural-bubble').count()==1
+    page.evaluate('''()=>{for(const b of a.bubbles.items.values())b.readUntil=0;step();a.bubbles.nextMessageAt=0;step();}''')
+    expect(page.locator('.live-neural-bubble p')).to_have_text('Learned: Input buffering')
+    assert page.locator('.live-neural-bubble').count()==1
+    assert page.evaluate('''async()=>{const {newPostQuantumKey,signPostQuantum,verifyPostQuantumAsync,verificationPerformance}=await import('/src/identity/qdna-crypto.js');const key=newPostQuantumKey(),msg=new Uint8Array([1,2,3]);const sig=signPostQuantum(msg,key.secretKey);key.secretKey.fill(0);return await verifyPostQuantumAsync(sig,msg,key.publicKey)&&!await verifyPostQuantumAsync(sig,new Uint8Array([1,2,4]),key.publicKey)&&verificationPerformance().workerChecks>=2;}''')
     page.screenshot(path=str(OUT/'dashboard.png'))
     # Label click and camera settlement use the actual controller, not a mock view.
     page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0002').click()

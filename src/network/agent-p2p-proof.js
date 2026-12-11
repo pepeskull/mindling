@@ -1,7 +1,7 @@
 // Sandbox-only authenticated SDP and channel lease. Both signatures bind
 // the exact description, room, random session nonce and intended recipient.
 import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
-import {base64url,decodeBytes,ECDSA_SHA256,P256,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
+import {base64url,decodeBytes,ECDSA_SHA256,P256,signSealedPostQuantum,utf8,verifyPostQuantumAsync} from '../identity/qdna-crypto.js';
 import {assertNetworkCertificateScope} from './agent-network-protocol.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
@@ -48,6 +48,6 @@ export async function verifyP2P(wire,{room,session,kind,sender,recipient,now=Dat
  if(!cert.valid||cert.manifest.qdnaFingerprint!==p.sender)throw Error('Invalid P2P identity');
  assertNetworkCertificateScope(cert.manifest,scope);
  const key=await crypto.subtle.importKey('jwk',cert.manifest.keys.classical,P256,false,['verify']);
- if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!verifyPostQuantum(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid P2P signatures');
+ if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!await verifyPostQuantumAsync(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid P2P signatures');
  return {...p,mindlingId:cert.manifest.mindlingId};
 }

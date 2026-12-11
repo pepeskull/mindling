@@ -1,5 +1,5 @@
 import { classicalFingerprint, classicalMindlingId, classicalPublicKey } from './identity.js';
-import { base64url, decodeBytes, ECDSA_SHA256, P256, sha384, signPostQuantum, utf8, verifyPostQuantum } from './qdna-crypto.js';
+import { base64url, decodeBytes, ECDSA_SHA256, P256, sha384, signPostQuantum, utf8, verifyPostQuantumAsync } from './qdna-crypto.js';
 
 export const MAX_CERTIFICATE_BYTES = 16_384;
 export const QDNA_FINGERPRINT = /^[a-f0-9]{96}$/i;
@@ -92,7 +92,7 @@ export async function verifyQdnaCertificate(text, onProgress) {
   const classical = key !== null && await crypto.subtle.verify(ECDSA_SHA256, key, ecSignature, message);
   report('classical', classical);
   report('postQuantum');
-  const postQuantum = verifyPostQuantum(pqSignature, message, pqKey);
+  const postQuantum = await verifyPostQuantumAsync(pqSignature, message, pqKey);
   report('postQuantum', postQuantum);
   report('binding');
   const classicalHash = await classicalFingerprint(manifest.keys.classical);

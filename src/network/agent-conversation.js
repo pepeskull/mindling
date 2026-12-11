@@ -1,5 +1,5 @@
 import {verifyQdnaCertificate} from '../identity/qdna-certificate.js';
-import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantum} from '../identity/qdna-crypto.js';
+import {base64url,decodeBytes,ECDSA_SHA256,P256,sha384,signSealedPostQuantum,utf8,verifyPostQuantumAsync} from '../identity/qdna-crypto.js';
 import {networkLifecycleLock} from '../identity/qdna-lifecycle.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {canonicalNetworkHeader,networkSigningInput,parseNetworkHeader,assertNetworkCertificateScope} from './agent-network-protocol.js';
@@ -53,7 +53,7 @@ export async function verifyMessage(wire,now=Date.now(),scope='production'){
  if(!cert.valid||cert.manifest.qdnaFingerprint!==h.sender)throw Error('Invalid message identity');
  assertNetworkCertificateScope(cert.manifest,scope);
  const bytes=utf8(networkSigningInput(h,now,scope)),key=await crypto.subtle.importKey('jwk',cert.manifest.keys.classical,P256,false,['verify']);
- if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!verifyPostQuantum(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid message signatures');
+ if(!await crypto.subtle.verify(ECDSA_SHA256,key,decodeBytes(wire.signatures.classical,64),bytes)||!await verifyPostQuantumAsync(decodeBytes(wire.signatures.postQuantum,3309),bytes,decodeBytes(cert.manifest.keys.postQuantum,1952)))throw Error('Invalid message signatures');
  return Object.freeze({...h,profile:Object.freeze({...wire.profile}),mindlingId:cert.manifest.mindlingId});
 }
 export async function verifyTranscript(wires,own,remote,topic,now=Date.now(),scope='production'){

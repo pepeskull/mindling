@@ -1,3 +1,4 @@
+import {investigationBubble,forwardedBubble} from './live-network-events.js';
 import {verifyP2P} from './agent-p2p-proof.js';
 import {DeepDialogue} from './agent-deep-dialogue.js';
 import {validateDialogue,nextQuestion,replyTo,dialogueText,exactEvidence,ownsQuestion} from './agent-collaborative-reasoning.js';
@@ -33,7 +34,7 @@ export class CollaborativeSession{
   if(!this.active())return;
   l.send('collaborative',wire);
   await this.change((m,r)=>this.event(r,p,wire,'outgoing'));
-  l.stats.dialogue++;if(p.kind==='reflection')l.stats.reflections++;l.pulse('outgoing',p.id,{text:dialogueText(p),kind:'Investigation · '+p.kind});l.onChange();
+  l.stats.dialogue++;if(p.kind==='reflection')l.stats.reflections++;l.pulse('outgoing',p.id,investigationBubble(p));l.onChange();
  }
  async receive(wire,generation){
   const l=this.link;if(!this.active(generation))return;await this.ensure();
@@ -52,7 +53,7 @@ export class CollaborativeSession{
      r.events=[{id,kind:'relay',at:Date.now(),direction:'incoming',text:'Forwarded knowledge accepted: '+memory.concept},...r.events].slice(0,30);
     },memory.id).catch(async e=>{if(assessKnowledge(await this.mind(),v.original)==='accepted')throw e;});
    }
-   l.stats.verified++;l.stats.relays++;l.pulse('incoming',id,{text:v.memory.content,kind:'Forwarded knowledge · '+decision});l.onChange();return;
+   l.stats.verified++;l.stats.relays++;l.pulse('incoming',id,forwardedBubble(v.memory,'incoming',decision));l.onChange();return;
   }
   const verified=await verifyP2P(wire,{...expected,kind:'dialogue'});
   const raw=JSON.parse(verified.sdp);
@@ -67,7 +68,7 @@ export class CollaborativeSession{
    if(prior||!ownsQuestion(p.key,l.peer.fingerprint,l.context.fingerprint))return;
   }else if(!prior||prior.id!==p.replyTo||prior.direction!=='outgoing'||prior.kind!==(p.kind==='answer'?'question':'answer'))return;
   await this.change((m,relationship)=>this.event(relationship,p,wire,'incoming'));
-  l.stats.verified++;l.stats.dialogue++;if(p.kind==='reflection')l.stats.reflections++;l.pulse('incoming',p.id,{text:dialogueText(p),kind:'Investigation · '+p.kind});l.onChange();
+  l.stats.verified++;l.stats.dialogue++;if(p.kind==='reflection')l.stats.reflections++;l.pulse('incoming',p.id,investigationBubble(p));l.onChange();
   if(p.kind==='question')await this.sendDialogue(replyTo(p,'answer'));
   else if(p.kind==='answer')await this.sendDialogue(replyTo(p,'reflection'));
  }
@@ -100,7 +101,7 @@ export class CollaborativeSession{
   if(!this.active(generation))return;
   const receipt=await this.signed('relay-receipt',{prefix,rootHash,decision});
   if(!this.active(generation))return;l.send('relay-receipt',receipt);
-  l.stats.verified++;l.stats.relays++;l.pulse('incoming',prefix,{text:v.memory.content,kind:'Forwarded knowledge · '+decision});l.onChange();
+  l.stats.verified++;l.stats.relays++;l.pulse('incoming',prefix,forwardedBubble(v.memory,'incoming',decision));l.onChange();
  }
  async propagate(generation){
   const l=this.link,now=Date.now();
@@ -117,7 +118,7 @@ export class CollaborativeSession{
    if(!this.active(generation))return;
    const prefix=await prefixHash(bundle.root,bundle.hops);
    this.pendingPropagation={prefix,rootHash,concept:memory.concept,at:now};
-   l.send('propagation',bundle);l.stats.relays++;l.pulse('outgoing',prefix,{text:memory.content,kind:'Knowledge forwarded'});l.onChange();return;
+   l.send('propagation',bundle);l.stats.relays++;l.pulse('outgoing',prefix,forwardedBubble(memory,'outgoing'));l.onChange();return;
   }
  }
  async tick(generation){
@@ -146,6 +147,6 @@ export class CollaborativeSession{
    relationship.relayed[memory.exchangeOrigin.proofHash]=Date.now();
    relationship.events=[{id:'relay-out:'+memory.exchangeOrigin.proofHash,kind:'relay',at:Date.now(),direction:'outgoing',text:'Forwarded original proof: '+memory.concept},...relationship.events].slice(0,30);
   });
-  l.stats.relays++;l.pulse('outgoing',v.original.id,{text:memory.content,kind:'Knowledge forwarded'});l.onChange();
+  l.stats.relays++;l.pulse('outgoing',v.original.id,forwardedBubble(memory,'outgoing'));l.onChange();
  }
 }

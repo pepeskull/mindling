@@ -1,7 +1,7 @@
 // Q-DNA V2.0: local, domain-separated hybrid memory seals.
 // A seal proves the bytes saved at sealing time, not the truth of a memory.
 import { verifyQdnaCertificate } from './qdna-certificate.js';
-import { base64url, decodeBytes, ECDSA_SHA256, P256, sha384, signSealedPostQuantum, utf8, verifyPostQuantum } from './qdna-crypto.js';
+import { base64url, decodeBytes, ECDSA_SHA256, P256, sha384, signSealedPostQuantum, utf8, verifyPostQuantumAsync } from './qdna-crypto.js';
 import { lifecycleLock } from './qdna-lifecycle.js';
 import { projectVerifiedMemoryHistory } from './qdna-memory-history.js';
 
@@ -85,7 +85,7 @@ export async function verifyMemorySeal(seal, currentMemory = null) {
   const bytes = signingBytes(payload);
   const key = await crypto.subtle.importKey('jwk', certificate.manifest.keys.classical, P256, false, ['verify']);
   const verifiedClassical = await crypto.subtle.verify(ECDSA_SHA256, key, classicalSignature, bytes);
-  const verifiedQuantum = verifyPostQuantum(postQuantumSignature, bytes,
+  const verifiedQuantum = await verifyPostQuantumAsync(postQuantumSignature, bytes,
     decodeBytes(certificate.manifest.keys.postQuantum, 1952));
   if (!verifiedClassical || !verifiedQuantum || await recordHash(seal) !== seal.hash) {
     throw Error('Memory seal signatures or record hash failed verification.');

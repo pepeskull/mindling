@@ -261,7 +261,8 @@ export class MindlingApp extends EvolutionPreview {
     if (this.identityId !== m.id) { this.identityId = m.id; this.clearBrainActivity(); this.seed.setSelection(null); this.countdown = new AutomaticNetworkCountdown(); this.timeline.network.reset(); this.view.selectedCanonical = null; this.events.emit(EVENTS.SCENE_SELECTION,null); }
     if (this.timeline.stage !== m.stage) { this.timeline.select(m.stage); this.timeline.network.configure(m.stage,[]); this.syncStage(); }
     this.host.dataset.stage = String(m.stage);
-    this.seed.update({ nodes: m.nodes, synapses: m.synapses, stage:m.stage });
+    const geometryKey=JSON.stringify([m.id,m.stage,m.nodes,m.synapses]);
+    if(this.lastGeometryKey!==geometryKey){this.lastGeometryKey=geometryKey;this.seed.update({ nodes: m.nodes, synapses: m.synapses, stage:m.stage });}
     this.dashboard.render({...dashboardState(m),developmentNow:this.state.now,learningSession:learningSession(this),autonomousStatus:learningEngine(this).status,autonomousReason:learningEngine(this).diagnostics.reason,autonomousTask:learningEngine(this).diagnostics.topic,researchPermissions:researchPermissions(this)});
     this.qdnaView?.refreshMemorySeal();
     this.events.emit(EVENTS.LIFE_UPDATED, dashboardLife(this.state));
@@ -350,7 +351,7 @@ export class MindlingApp extends EvolutionPreview {
   }
 
   queueNetworkRender(){if(this.disposed||this.networkRenderTimer)return;this.networkRenderTimer=setTimeout(()=>{this.networkRenderTimer=null;if(!this.disposed)this.renderDiscovery();},250);}
-  queueNetworkStateRefresh(){if(this.disposed||this.external?.locked||this.networkStateTimer)return;this.networkStateTimer=setTimeout(async()=>{this.networkStateTimer=null;if(this.disposed||this.external?.locked)return;if(this.pendingMutations){this.queueNetworkStateRefresh();return;}await this.refreshState();},1200);}
+  queueNetworkStateRefresh(){if(this.disposed||this.external?.locked||this.networkStateTimer)return;this.networkStateTimer=setTimeout(async()=>{this.networkStateTimer=null;if(this.disposed||this.external?.locked)return;if(this.pendingMutations){this.queueNetworkStateRefresh();return;}try{const {state}=await this.db.get('gameplay','primary');if(!this.disposed&&!this.external?.locked&&!this.pendingMutations&&state?.mind?.id===this.state?.mind?.id&&(state.revision||0)>(this.state.revision||0)){this.state=state;this.renderState();}else if(this.pendingMutations)this.queueNetworkStateRefresh();}catch{}},1600);}
   renderDiscovery() {
     const panel=document.querySelector('[data-agent-discovery]');
     if(!panel||!this.agentDiscovery)return;
