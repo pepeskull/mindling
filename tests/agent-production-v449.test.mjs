@@ -4,7 +4,7 @@ import {pilotProfile,populatePilot,authorizePilot,PILOT_ROOM} from '../src/netwo
 import {createGameplayMindling} from '../src/app/gameplay-state.js';
 import {createLocalIdentity} from '../src/identity/identity.js';
 import {prepareLocalQdna} from '../src/identity/qdna-local.js';
-import {createMemorySeal,verifyMemoryLedger,memorySealRoot,memoryHeadId} from '../src/identity/qdna-memory-seal.js';
+import {createMemorySeal,verifyMemoryLedger,createMemoryLedgerVerifier,memorySealRoot,memoryHeadId} from '../src/identity/qdna-memory-seal.js';
 import {assertNetworkCertificateScope} from '../src/network/agent-network-protocol.js';
 import {verifyQdnaCertificate} from '../src/identity/qdna-certificate.js';
 import {signP2P,verifyP2P,sessionNonce} from '../src/network/agent-p2p-proof.js';
@@ -36,6 +36,7 @@ test('pilot Q-DNA and sealed fixture sharing are isolated from sandbox and regul
  const seals=[];let previous=await memorySealRoot(record.certificate);
  for(const memory of state.mind.memories){const seal=await createMemorySeal({identity,record,memory,sequence:seals.length+1,previous,classification:'created',assertAuthorized:async()=>{}});seals.push(seal);previous=seal.hash;}
  const head={id:memoryHeadId(record.fingerprint),fingerprint:record.fingerprint,count:24,hash:previous},ledger=await verifyMemoryLedger({head,seals},record.certificate);
+ const cached=createMemoryLedgerVerifier();assert.equal((await cached({head,seals},record.certificate)).count,24);assert.equal((await cached({head,seals:structuredClone(seals)},record.certificate)).count,24);const tampered=structuredClone(seals);tampered[0].signatures.classical='A'.repeat(86);await assert.rejects(()=>cached({head,seals:tampered},record.certificate));assert.equal((await cached({head,seals},record.certificate)).count,24);
  assert.equal(ledger.count,24);assert.equal(approvedKnowledgeProofs(state.mind,ledger,'Gaming','pilot').length,24);assert.equal(approvedKnowledgeProofs(state.mind,ledger,'Gaming','production').length,0);
  const privateMind={...state.mind,memories:state.mind.memories.map((m,i)=>i?m:{...m,source:'PRIVATE'})};assert.equal(approvedKnowledgeProofs(privateMind,ledger,'Gaming','pilot').length,23);
 });

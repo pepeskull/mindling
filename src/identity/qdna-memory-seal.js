@@ -95,7 +95,21 @@ export async function verifyMemorySeal(seal, currentMemory = null) {
     currentMatches: currentMemory === null ? null : memorySnapshot(currentMemory) === seal.snapshot };
 }
 
-export async function verifyMemoryLedger({ head, seals }, certificate) {
+export async function verifyMemoryLedger(ledger,certificate){return verifyLedger(ledger,certificate,verifyMemorySeal);}
+
+// A network session may reuse only a byte-for-byte identical, previously
+// verified seal. The chain, certificate and current snapshot checks remain.
+// This cache is process-local, bounded and never persisted. Failed promises
+// are evicted and cannot become trusted results.
+export function createMemoryLedgerVerifier(){
+ const cache=new Map();let size=0;const maxBytes=12*1024*1024;
+ const check=seal=>{const key=JSON.stringify(seal);if(key.length*2>maxBytes)return verifyMemorySeal(seal);const found=cache.get(key);if(found)return found;
+  const task=verifyMemorySeal(JSON.parse(key));cache.set(key,task);size+=key.length*2;
+  task.catch(()=>{if(cache.get(key)===task){cache.delete(key);size-=key.length*2;}});
+  while(cache.size>384||size>maxBytes){const oldest=cache.keys().next().value;cache.delete(oldest);size-=oldest.length*2;}return task;
+ };return (ledger,certificate)=>verifyLedger(ledger,certificate,check);
+}
+async function verifyLedger({ head, seals }, certificate,check) {
   if (!Array.isArray(seals)) throw Error('Invalid memory seal ledger.');
   const root = await memorySealRoot(certificate);
   if (!head && !seals.length) return { count: 0, hash: root, seals: [] };
@@ -111,7 +125,7 @@ export async function verifyMemoryLedger({ head, seals }, certificate) {
   for (const [index, seal] of ordered.entries()) {
     if (seal.certificate !== certificate || seal.payload?.sequence !== index + 1 ||
         seal.payload?.previous !== previous) throw Error('Memory seal ledger contains a broken link.');
-    await verifyMemorySeal(seal);
+    await check(seal);
     const id = seal.payload.memoryId;
     if (origins.has(id) !== (seal.payload.classification === 'revised')) throw Error('Invalid memory revision origin.');
     origins.add(id);
