@@ -6,7 +6,7 @@ export function liveTopology(context,connections,reports,now=Date.now()){
  const add=(id,name,extra={})=>{if(typeof id!=='string'||typeof name!=='string')return;nodes.set(id,{...nodes.get(id),id,name,stage:7,lifeState:'ALIVE',demo:false,connections:[],...extra});};
  if(!context)return new PublicNetwork([]);
  add(context.fingerprint,context.id,{connections:direct.map(p=>p.fingerprint),topologyKnown:true,expiresAt:Number.MAX_SAFE_INTEGER});
- for(const p of direct)add(p.fingerprint,p.id,{expiresAt:p.expiresAt,direct:true});
+ for(const p of direct)add(p.fingerprint,p.id,{expiresAt:p.expiresAt,direct:true,connections:[context.fingerprint]});
  for(const p of direct){
   const report=reports.find(r=>r.sender===p.fingerprint&&r.expiresAt>now);
   if(!report)continue;

@@ -10,7 +10,7 @@ test('live explorer uses only fresh direct reports, not a fictional complete mes
  assert.deepEqual(graph.connections('a').map(n=>n.id),['b','c']);
  assert.deepEqual(liveVisitPeers(graph,'b',now).map(n=>n.id),['a','c','d']);
  assert.equal(graph.get('d').direct,false);assert.equal(graph.get('d').topologyKnown,false);assert.equal(graph.get('x'),null);
- assert.deepEqual(graph.connections('c'),[]);
+ assert.deepEqual(graph.connections('c').map(n=>n.id),['a']);
  const visit=new ExternalVisit(graph),owner={stage:7,lifeState:'ALIVE'};
  assert.ok(visit.enter('b',{owner,connectedIds:['b','c']}));visit.settled();assert.ok(visit.enter('d',{owner,connectedIds:['a','c','d']}));assert.throws(()=>visit.assertWritable());visit.exit();assert.doesNotThrow(()=>visit.assertWritable());
  const expired=liveTopology(context,connections,reports,now+600);assert.equal(expired.get('d'),null);assert.equal(expired.get('b').topologyKnown,false);

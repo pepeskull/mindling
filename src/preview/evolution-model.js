@@ -87,11 +87,11 @@ export class NetworkSimulation {
   setLiveTraffic(events,now=Date.now()) {
     if(!this.liveMode)return;
     for(const peer of this.peers){
-      peer.outgoing=-1;peer.incoming=-1;peer.reaction=0;
+      peer.outgoing=-1;peer.incoming=-1;peer.reaction=0;peer.localReaction=0;
       if(!peer.id||peer.state!=='CONNECTED')continue;
       for(const event of events){
         if(event.peer!==peer.id||event.until+350<=now||event.at>now)continue;
-        if(event.until<=now){if(event.direction==='outgoing')peer.reaction=Math.max(peer.reaction,1-(now-event.until)/350);continue;}
+        if(event.until<=now){if(event.direction==='outgoing')peer.reaction=Math.max(peer.reaction,1-(now-event.until)/350);else peer.localReaction=1-(now-event.until)/350;continue;}
         const progress=Math.max(0,Math.min(1,(now-event.at)/(event.until-event.at)));
         if(event.direction==='outgoing')peer.outgoing=progress;
         else if(event.direction==='incoming')peer.incoming=1-progress;

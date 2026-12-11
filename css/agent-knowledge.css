@@ -48,3 +48,5 @@
 @media(prefers-reduced-motion:reduce){.live-neural-bubble{transition:none}}
 
 .live-explorer{width:min(245px,calc(100% - 32px));padding:14px;max-height:none;overflow:visible}.live-explorer>strong{font-size:9px;color:#8ce5c5;letter-spacing:.13em}.live-explorer h2{overflow-wrap:anywhere;font-size:15px;margin:9px 0}.live-explorer p{font-size:10px;color:var(--text-secondary);margin:7px 0}.live-explorer dl:empty{display:none}.live-explorer button{font-size:11px;width:100%;margin-top:7px}
+
+@media(min-width:801px) and (max-height:650px){.gameplay-mode .right-panel .compact-section{padding:5px 10px}.gameplay-mode .right-panel .care-grid button{grid-template-rows:14px auto minmax(12px,auto) auto;gap:2px}.gameplay-mode .right-panel .care-grid button>svg{width:13px;height:13px}.gameplay-mode .right-panel .mindling-file{padding:5px 10px}.gameplay-mode .right-panel .activity-grid button{padding:3px 6px}.gameplay-mode .right-panel .social-network-footer{margin-top:4px}}

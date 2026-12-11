@@ -113,7 +113,7 @@ export class RenderBuffers {
       const peer=network.peers[index],visibility=morph.stage===7&&peer?.stage===7?peer.visibility*network.fade:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
       if(!peer?.id||!visibility){this.radii.fill(0,start,start+BUDGET.remoteNeurons);return;}
       this.writeBrain(this.identities.get(peer.id),start,center,REMOTE_SCALE,visibility,elapsed,reduced);
-      if(!reduced&&peer.reaction>0&&this.pulseCount<BUDGET.impulses){const k=this.pulseCount++*3;this.pulses.set(center,k);}
+      if(!reduced&&(peer.reaction>0||peer.localReaction>0)&&this.pulseCount<BUDGET.impulses){const k=this.pulseCount++*3;this.pulses.set(peer.localReaction>0?[0,0,0]:center,k);}
       const length=peer.link*network.fade;
       for(let s=0;s<32&&length>0;s++){const k=this.networkCount++*6;curve(this.networkLines,k,0,0,0,...center,s/32*length,.7);curve(this.networkLines,k+3,0,0,0,...center,(s+1)/32*length,.7);}
       if(!reduced)for(const progress of [peer.outgoing,peer.incoming])if(progress>=0&&this.pulseCount<BUDGET.impulses)curve(this.pulses,this.pulseCount++*3,0,0,0,...center,progress,.7);

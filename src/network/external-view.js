@@ -57,7 +57,7 @@ export class ExternalView {
   }
   showNode(){
     const node=this.visit.graph.get(this.visit.selected);if(!node)return;
-    if(this.app.liveAgentNetwork){this.panel.querySelector('h2').textContent=node.name;this.panel.querySelector('[data-public]').textContent='Agent Mind · Read-only';this.panel.querySelector('[data-source]').textContent='Symbolic brain · '+(node.direct?'Authenticated direct peer':'Reported identity');this.panel.querySelector('dl').replaceChildren();this.panel.querySelector('[data-connections]').textContent=node.topologyKnown?this.visit.graph.connections(node.id).length+' reported connections · signed snapshot':'Remote topology not available';return;}
+    if(this.app.liveAgentNetwork){this.panel.querySelector('h2').textContent=node.name;this.panel.querySelector('[data-public]').textContent='Agent Mind · Read-only';this.panel.querySelector('[data-source]').textContent='Symbolic brain · '+(node.direct?'Authenticated direct peer':'Reported identity');this.panel.querySelector('dl').replaceChildren();this.panel.querySelector('[data-connections]').textContent=node.topologyKnown?this.visit.graph.connections(node.id).length+' reported connections · signed snapshot':node.direct?'Direct connection · additional topology unavailable':'Remote topology not available';return;}
     this.panel.querySelector('h2').textContent=`${node.name} · Agent Mind`;
     this.panel.querySelector('[data-public]').textContent=`Public identity: ${node.publicIdentity||'Unavailable'}`;
     this.panel.querySelector('[data-source]').textContent=node.demo?'Demo brain and simulated public status. No live player data.':'Public network information';
@@ -69,7 +69,7 @@ export class ExternalView {
   }
   returnHome(immediate=false){
     if(!this.locked||this.returning||this.cancelHop)return;
-    if(this.app.liveAgentNetwork){const a=this.app;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:.72},{reduced:immediate||a.motion.matches});this.returnFromPose=a.interaction.capturePose();return;}
+    if(this.app.liveAgentNetwork){const a=this.app;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;const home=this.liveGraph(),owner=a.agentNetworkStatus?.context?.fingerprint,neighbors=liveVisitPeers(home,owner),index=neighbors.findIndex(n=>n.id===this.visit.selected);if(this.externalGraph&&index>=0){a.view.focusBrain(null);a.timeline.network.setLivePeers(7,neighbors);a.view.buffers.setRemoteLayout(a.timeline.network.peers.length);a.view.focus=[...a.view.buffers.remote[index].center];a.view.focusScale=1/REMOTE_SCALE;this.externalGraph=false;}this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});this.returnFromPose=a.interaction.capturePose();return;}
     if(this.externalGraph&&this.trip&&!this.trip.done){
       this.cancelHop=true;this.visit.selected=this.source;this.source=null;this.showNode();
       this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||this.app.motion.matches});return;
