@@ -1,6 +1,6 @@
 import {signExchange,verifyExchange,EXCHANGE_MAX_BYTES} from './agent-knowledge-exchange.js';
 import {canonicalMemoryProof,eligibleMemoryProofs} from '../identity/qdna-portable-memory.js';
-import {verifyMemoryLedger,memorySnapshot} from '../identity/qdna-memory-seal.js';
+import {verifyMemoryLedger,createMemoryLedgerVerifier,memorySnapshot} from '../identity/qdna-memory-seal.js';
 import {utf8} from '../identity/qdna-crypto.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {assessKnowledge,receivedMemory,appendReceivedMemory,memoryTopicCompatible} from './agent-knowledge-policy.js';
@@ -9,6 +9,8 @@ import {originPathways} from '../pathways/pathways.js';
 import {retainReviewEvidence} from './agent-review-evidence.js';
 
 const MAX_LOG=40,MAX_RECORDS=256;
+const exchangeVerifiers=new WeakMap();
+function networkLedger(db,ledger,certificate){let verify=exchangeVerifiers.get(db);if(!verify){verify=createMemoryLedgerVerifier();exchangeVerifiers.set(db,verify);}return verify(ledger,certificate);}
 const list=value=>Array.isArray(value)?value:[];
 const limitRecords=(records,scope)=>scope==='sandbox'?records:records.slice(-MAX_RECORDS);
 const same=(x,peer,hash)=>x.peer===peer&&x.hash===hash;
@@ -149,7 +151,7 @@ export async function runKnowledgeExchange({db,context,connection,peer,topic,sco
  if(first===null)return {work:true,failed:true,skippedOffers};
  await receive(first);
  const state=await read(),{record}=await db.readQdna(context.id);
- const ledger=await verifyMemoryLedger(await db.readMemorySealLedger(context.fingerprint),record.certificate);
+ const ledger=await (scope==='pilot'&&transport?networkLedger(db,await db.readMemorySealLedger(context.fingerprint),record.certificate):verifyMemoryLedger(await db.readMemorySealLedger(context.fingerprint),record.certificate));
  const candidates=approvedKnowledgeProofs(state.mind,ledger,topic,scope);
  const now=Date.now(),sent=list(state.mind.networkSent);
  let pending=list(state.mind.networkPending).find(x=>x.peer===peer.fingerprint&&x.expiresAt>now);

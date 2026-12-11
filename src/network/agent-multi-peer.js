@@ -13,13 +13,13 @@ const MIN_BOOTSTRAP_MS=45000,MAIL_SCAN_MS=10000,MAX_MAIL_RESPONSE=2400000;
 export const retryDelay=attempt=>Math.min(300000,30000*2**Math.min(4,Math.max(0,attempt-1)));
 export const RESERVE_SCAN_MS=600000,INITIAL_WINDOW_MS=90000;
 const INTRO_INTERVAL=10000,INTRO_REFRESH_MS=240000;
-export function discoveryPlan({automatic=true,manual=false,connected=0,expected=connected,pending=0,elapsed=0,scans=0,quiet=0,failed=0,retryIn=0}={}){
+export function discoveryPlan({automatic=true,manual=false,connected=0,expected=connected,pending=0,elapsed=0,scans=0,quiet=0,failed=0,retryIn=0,pilot=false}={}){
  if(manual)return {mode:'manual-paused',delay:Infinity};
  if(!automatic)return {mode:'active',delay:elapsed<INITIAL_WINDOW_MS?INITIAL_SCAN_MS:SCAN_MS};
  // A live pending negotiation must receive its mailbox even if isolated.
  if(pending)return {mode:'bootstrap',delay:MAIL_SCAN_MS};
  if(!connected&&expected===0)return {mode:'bootstrap',delay:Math.min(120000,INITIAL_SCAN_MS*2**Math.min(4,Math.max(0,failed)))};
- if(connected<expected||!connected)return {mode:'recovering',delay:retryIn>0?Math.max(MAIL_SCAN_MS,Math.min(30000,retryIn)):MAIL_SCAN_MS};
+ if(connected<expected||!connected)return {mode:'recovering',delay:retryIn>0?Math.max(MAIL_SCAN_MS,Math.min(pilot&&connected?300000:30000,retryIn)):pilot&&connected?30000:MAIL_SCAN_MS};
  if(scans<2||elapsed<MIN_BOOTSTRAP_MS||quiet<2&&elapsed<INITIAL_WINDOW_MS)return {mode:'bootstrap',delay:MAIL_SCAN_MS};
  return {mode:'auto-paused',delay:RESERVE_SCAN_MS};
 }
@@ -84,6 +84,7 @@ export class AgentMultiPeer{
  get links(){return [...this.children].map(([fingerprint,x])=>({fingerprint,id:x.member.id,mode:x.agent.mode,error:x.agent.error,stats:{...x.agent.stats},path:x.agent.candidateType,establishedAt:x.agent.establishedAt,via:x.via?'P2P introduction':this.automatic?'Redis mailbox':'Redis signaling'}));}
  get pending(){return [...this.children.values()].filter(x=>['signaling','authenticating'].includes(x.agent.mode)).length;}
  get expected(){const known=new Set(this.connections.map(c=>c.fingerprint));for(const m of this.members.values())if(validMember(m)&&m.fingerprint!==this.context?.fingerprint)known.add(m.fingerprint);for(const r of this.routes.values())if(r.expiresAt>Date.now())known.add(r.member.fingerprint);return Math.min(this.capacity,known.size);}
+ get discoveryDiagnostics(){return {mode:this.discoveryMode,connected:this.connections.length,expected:this.expected,pending:this.pending,pendingMailbox:this.pendingMailbox,nextWake:this.nextWake,scans:this.scans,quiet:this.quiet,failedScans:this.failedScans,retryIn:this.retryIn,failures:[...this.failures.values()].map(({error,attempt,retryAt})=>({error,attempt,retryAt})),activity:this.activity.slice(0,12)};}
  get retryIn(){const now=Date.now(),times=[...this.children.values()].filter(x=>x.retryAt>now).map(x=>x.retryAt-now);return times.length?Math.min(...times):0;}
  get pendingMailbox(){return [...this.children.values()].filter(x=>!x.via&&['signaling','authenticating'].includes(x.agent.mode)).length;}
  get meshLinks(){return [...this.children.values()].filter(x=>x.via&&x.agent.active()).length;}
@@ -145,7 +146,7 @@ export class AgentMultiPeer{
  schedule(g=this.generation){
   clearTimeout(this.timer);this.nextWake=0;
   if(!this.current(g)||!this.discoveryEnabled)return;
-  const plan=this.meshSettling?{mode:'mesh-settling',delay:45000}:discoveryPlan({automatic:this.automatic,manual:this.manualPause,connected:this.connections.length,expected:this.expected,pending:this.pending,retryIn:this.retryIn,elapsed:Date.now()-this.startedAt,scans:this.scans,quiet:this.quiet,failed:this.failedScans});
+  const plan=this.meshSettling?{mode:'mesh-settling',delay:45000}:discoveryPlan({automatic:this.automatic,manual:this.manualPause,connected:this.connections.length,expected:this.expected,pending:this.pending,retryIn:this.retryIn,elapsed:Date.now()-this.startedAt,scans:this.scans,quiet:this.quiet,failed:this.failedScans,pilot:this.scope==='pilot'});
   if(this.discoveryMode!==plan.mode){this.discoveryMode=plan.mode;if(plan.mode==='auto-paused')this.note('Redis discovery automatically paused · all available peer links established');else if(plan.mode==='mesh-settling')this.note('P2P expansion settling · Redis polling deferred');}
   if(!Number.isFinite(plan.delay))return;
   // Reserve rendezvous slots overlap across independent groups. Preserve at

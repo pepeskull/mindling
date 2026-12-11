@@ -23,3 +23,14 @@ test('bubbles only show actual fresh linked message events; bound one per sender
  assert.deepEqual(activeBubbles(events,['b'],now+BUBBLE_MS+4),[]);
  assert.equal(knowledgeBubble({direction:'outgoing',decision:'accepted',content:'receipt'}),null);
 });
+
+import {discoveryPlan} from '../src/network/agent-multi-peer.js';
+import {bubbleReadMs} from '../src/network/live-network-events.js';
+test('pilot recovery respects retry cooldown while established links stay active',()=>{
+ const base={connected:3,expected:4,elapsed:100000,scans:5,quiet:4,pilot:true};
+ assert.equal(discoveryPlan({...base,retryIn:180000}).delay,180000);
+ assert.equal(discoveryPlan({...base,pending:1,retryIn:180000}).delay,10000);
+ assert.equal(discoveryPlan({...base,expected:3}).mode,'auto-paused');
+ assert.equal(discoveryPlan({...base,connected:0,retryIn:180000}).delay,30000);
+ assert.ok(bubbleReadMs('Long message '.repeat(60))>=20000);assert.ok(bubbleReadMs('Hi')>=12000);
+});

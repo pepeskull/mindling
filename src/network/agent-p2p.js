@@ -37,7 +37,7 @@ export class AgentP2P {
   if(!context){this.stop();return;}
   if(this.context?.id===context.id&&this.context?.fingerprint===context.fingerprint)return;
   this.stop();this.context=context;this.controller=new AbortController();const generation=this.generation;
-  this.state='discovering';this.mode='signaling';this.candidateType='Unknown';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.collaboration=null;this.inventory=null;this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;
+  this.state='discovering';this.mode='signaling';this.candidateType='Unknown';this.error='';this.establishedAt=0;this.inbox=[];this.transcript=[];this.messages=[];this.seen=new Set();this.chain=Promise.resolve();this.collaboration=null;this.inventory=null;this.localAuth=0;this.remoteAuth=0;this.remoteCreated=0;this.peer=null;this.link=null;this.session=null;this.ownAuthAt=0;this.nextExchangeAt=0;
   this.onChange();
   void this.negotiate(generation).catch(e=>{if(this.current(generation))this.fail(e);});
  }
@@ -224,11 +224,14 @@ export class AgentP2P {
   }
   if(this.inventory&&this.active())await this.inventory.tick();
   if(this.transcript.length===3&&this.active()){
-   await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:this.scope,signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
+   if(this.scope!=='pilot'||this.inbox.length||Date.now()>=(this.nextExchangeAt||0)){
+   const exchange=await runKnowledgeExchange({db:this.db,context:this.context,connection:this.link,peer:this.peer,topic:TOPIC,scope:this.scope,signal:this.controller.signal,active:()=>this.current(generation)&&this.active(),transport:{
     ...(this.inventory?{canOffer:memory=>this.inventory.canOffer(memory),reviewDeferred:true}:{}),
     read:async()=>{if(!this.current(generation))throw Error('P2P canceled');return this.inbox.splice(0,MAX_INBOX);},
     send:async wire=>{if(!this.current(generation)||!this.active())throw Error('Direct exchange disconnected');this.send('exchange',wire);const h=JSON.parse(wire.header);this.stats[h.kind==='memory-offer'?'offers':'receipts']++;}
    },onEvent:event=>{if(this.current(generation)){this.pulse(event.direction,event.id,knowledgeBubble(event));this.onKnowledge(event);}}});
+   if(this.scope==='pilot')this.nextExchangeAt=Date.now()+(exchange?.work?0:12000);
+   }
    if(this.collaboration&&this.current(generation)&&this.active())await this.collaboration.tick(generation);
   }
   if(this.current(generation))this.onChange();

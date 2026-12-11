@@ -38,7 +38,7 @@ SETUP='''async()=>{
  a.view.render(1,.1,a.timeline.network);a.external.refresh();
  const expected=document.createElementNS('http://www.w3.org/2000/svg','svg');drawQuantumImprint(expected,fp(2));
  window.expectedImprint=expected.innerHTML;window.fp=fp;
- window.step=()=>{a.external.tick(.1);a.view.render(1,.1,a.timeline.network);a.refreshNetwork();};
+ window.step=()=>{a.lastNetworkPaint=0;a.external.tick(.1);a.view.render(1,.1,a.timeline.network);a.refreshNetwork();};
  return true;
 }'''
 with sync_playwright() as p:
@@ -61,31 +61,38 @@ with sync_playwright() as p:
     page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'How are these mechanisms related?',at:Date.now(),until:Date.now()+7500}];step();}''')
     expect(page.locator('.live-neural-bubble')).to_be_visible()
     expect(page.locator('.live-neural-bubble p')).to_have_text('How are these mechanisms related?')
-    assert page.evaluate('''()=>{const v=a.view,anchor=v.projectToHost(v.projectRemote(0)),host=v.host.getBoundingClientRect(),label=v.labels[0].getBoundingClientRect(),bubble=document.querySelector('.live-neural-bubble').getBoundingClientRect();return Math.abs(label.left+label.width/2-host.left-anchor.x)<3&&bubble.bottom<=label.top+5;}''')
+    assert page.evaluate('''()=>{const b=document.querySelector('.live-neural-bubble').getBoundingClientRect(),label=a.view.labels[0].getBoundingClientRect(),host=a.view.host.getBoundingClientRect();return b.left>=host.left&&b.top>=host.top&&b.right<=host.right&&b.bottom<=host.bottom&&(b.bottom<=label.top+2||b.top>=label.bottom-2||b.right<=label.left||b.left>=label.right);}''')
+    expect(page.locator('.right-panel .control-hint')).to_be_visible()
+    page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic.push({id:'two',peer:fp(2),direction:'incoming',kind:'Investigation',text:'Second message',at:Date.now(),until:Date.now()+45000});step();}''')
+    expect(page.locator('.live-neural-bubble p')).to_have_text('How are these mechanisms related?')
     page.screenshot(path=str(OUT/'dashboard.png'))
     # Label click and camera settlement use the actual controller, not a mock view.
     page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0002').click()
     page.evaluate('step()')
-    expect(page.locator('.live-explorer')).to_be_visible()
-    expect(page.locator('.live-explorer h2')).to_have_text('ML-0000-0000-0002')
+    expect(page.locator('.live-explorer-return')).to_be_visible()
+    expect(page.locator('.live-explorer')).not_to_be_visible()
+    expect(page.locator('#interaction-form')).not_to_be_visible()
+    expect(page.locator('[data-explorer-target]')).to_contain_text('ML-0000-0000-0002')
     assert page.evaluate("a.external.locked && a.view.buffers.focusedId===fp(2)")
     assert page.evaluate("a.timeline.network.peers.filter(p=>p.id).map(p=>p.id).join(',')===[fp(1),fp(3),fp(4)].join(',')")
     assert page.evaluate("(()=>{try{a.external.assertWritable();return false}catch{return true}})()")
+    assert page.evaluate('''()=>{let v=a.view,point=new Float32Array(2);v.project([1,0,0],0,point);const before=point[0];a.interaction.zoomTo(1.35);step();v.project([1,0,0],0,point);const after=point[0];a.interaction.zoomTo(1);step();return Math.abs(after-v.width/2)>Math.abs(before-v.width/2)*1.2;}''')
     page.screenshot(path=str(OUT/'explorer.png'))
     page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0003').click()
     page.evaluate('step()')
-    expect(page.locator('.live-explorer h2')).to_have_text('ML-0000-0000-0003')
+    expect(page.locator('[data-explorer-target]')).to_contain_text('ML-0000-0000-0003')
     assert page.evaluate("a.timeline.network.peers.filter(p=>p.id).map(p=>p.id).join(',')===[fp(1),fp(2),fp(5)].join(',')")
     page.get_by_role('button',name='Return to My Mindling').click()
     page.evaluate('step()')
-    expect(page.locator('.live-explorer')).not_to_be_visible()
+    expect(page.locator('.live-explorer-return')).not_to_be_visible()
+    expect(page.locator('#interaction-form')).to_be_visible()
     assert page.evaluate("!a.external.locked && a.view.buffers.focusedId===null && a.timeline.network.peers.filter(p=>p.id).length===4")
     page.set_viewport_size({'width':1280,'height':720})
     page.evaluate('''()=>{a.view.resize(a.view.host.clientWidth,a.view.host.clientHeight);a.renderDiscovery();step();}''')
     assert page.locator('.right-panel [data-agent-discovery] li[data-connected]').count()==1
     assert page.evaluate('''()=>{const p=document.querySelector('.right-panel');return p.scrollHeight<=p.clientHeight+1&&p.getBoundingClientRect().bottom<innerHeight-25;}''')
     page.screenshot(path=str(OUT/'compact.png'))
-    page.evaluate("a.agentDiscovery.bubbleTraffic=[];step()")
+    page.evaluate("a.agentDiscovery.bubbleTraffic=[];for(const b of a.bubbles.items.values())b.readUntil=0;step()")
     assert page.locator('.live-neural-bubble').count()==0
     assert not errors,errors
     browser.close()
