@@ -95,3 +95,12 @@ test('shared camera preserves zoom limits, drag rotation and releases pointer ca
   interaction.disconnect();assert.equal(captured.size,0);const previous=interaction.rotation.y;
   dispatch('pointermove',{pointerId:1,clientX:200,clientY:100});assert.equal(interaction.rotation.y,previous);
 });
+
+test('live network renders one full brain and links at 16 peers, including full-detail visit and return',()=>{
+  const view=new EvolutionScene(),b=view.buffers,m=view.morph,n=new NetworkSimulation();m.select(7,true);b.rebuild(m);const homeSegments=b.segmentCount,homePositions=b.positions.slice(0,BUDGET.neurons*3);
+  const peers=Array.from({length:16},(_,i)=>({id:(i+1).toString(16).padStart(96,'0'),name:'Agent '+i,stage:7,lifeState:'ALIVE',expiresAt:20000}));n.setLivePeers(7,peers,10000);
+  b.animate(m,n,1,false);assert.equal(b.segmentCount,homeSegments);assert.equal(b.networkCount,16*32);assert.ok(b.radii.slice(BUDGET.neurons).every(r=>r===0));assert.equal(b.identities.cache.size,0);
+  view.imprintMode=true;view.focusBrain(peers[0].id);b.animate(m,n,2,false);const detail=b.segmentCount,positions=b.positions.slice(0,BUDGET.neurons*3);assert.ok(detail>BUDGET.remoteSegments);assert.equal(b.radii.slice(0,BUDGET.neurons).filter(r=>r>0).length,240);assert.notDeepEqual(positions,homePositions);assert.ok(b.pulseCount>0);
+  b.segmentCount=homeSegments;b.animate(m,n,3,false);assert.equal(b.segmentCount,detail);assert.deepEqual(b.positions.slice(0,BUDGET.neurons*3),positions);assert.equal(b.identities.cache.size,0);
+  view.focusBrain(peers[1].id);b.animate(m,n,4,false);assert.notDeepEqual(b.positions.slice(0,BUDGET.neurons*3),positions);view.focusBrain(null);b.animate(m,n,5,false);assert.deepEqual(b.positions.slice(0,BUDGET.neurons*3),homePositions);assert.equal(b.segmentCount,homeSegments);
+});
