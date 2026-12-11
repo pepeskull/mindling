@@ -172,7 +172,7 @@ export class AgentMultiPeer{
    const wire=await signP2P(this.db,this.context,{room:this.room,session:this.nonce,kind:'presence',sdp,scope:this.scope},()=>this.current(g));
    if(!this.current(g))return;
    const response=await this.fetcher('/api/mindling/p2p-signal',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',credentials:'same-origin',signal:this.controller.signal,body:JSON.stringify({room:this.room,op:'join',session:this.nonce,wire,...(this.automatic?{mailbox:true}:{})})});
-   if(!response.ok)throw Error('Community discovery failed ('+response.status+')');
+   if(!response.ok){let code='';try{const body=await response.json();if(typeof body.error==='string'&&/^[A-Z_]{1,60}$/.test(body.error))code=body.error;if(typeof body.reason==='string'&&/^[A-Z_]{1,60}$/.test(body.reason))code+=(code?' / ':'')+body.reason;}catch{}throw Error('Community discovery failed ('+response.status+(code?' · '+code:'')+')');}
    const raw=await response.text();if(raw.length>(this.automatic?MAX_MAIL_RESPONSE:65536))throw Error('Oversized community directory');
    const data=JSON.parse(raw);
    if(!this.current(g))return;

@@ -1,3 +1,4 @@
+import '../src/identity/qdna-browser-verification.js';
 import {sandboxDatabase} from '../src/network/agent-sandbox-db.js';
 import {AgentDiscovery} from '../src/network/agent-discovery.js';
 import {AgentP2P} from '../src/network/agent-p2p.js';

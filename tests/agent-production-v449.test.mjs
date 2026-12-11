@@ -61,3 +61,20 @@ test('memory origin changes invalidate the graph without adding review-only clai
  const next={...state,memories:[{...m,exchangeOrigin:{sender:'a'.repeat(96),proofHash:'b'.repeat(96),mindlingId:'ML-AAAA-BBBB-CCCC'}}]};
  assert.notEqual(memorySignature(state),memorySignature(next));assert.equal(graphData(next).stats.canonical,1);
 });
+
+test('fresh pilot signed presence enters actual server verifier, invalid proof does not touch Redis',async()=>{
+ const token='pilot-test-actual-verifier',previous={token:process.env.MINDLING_PRODUCTION_PILOT_TOKEN,url:process.env.MINDLING_NETWORK_REDIS_REST_URL,redis:process.env.MINDLING_NETWORK_REDIS_REST_TOKEN};
+ process.env.MINDLING_PRODUCTION_PILOT_TOKEN=token;process.env.MINDLING_NETWORK_REDIS_REST_URL='https://redis.example.test';process.env.MINDLING_NETWORK_REDIS_REST_TOKEN='test-only';
+ try{
+ const identity=await createLocalIdentity(),state=populatePilot(createGameplayMindling(blank(),pilotProfile('mindling1'),identity),pilotProfile('mindling1')),record=await prepareLocalQdna(identity,state.mind,'pilot');
+ const context={id:identity.mindlingId,fingerprint:record.fingerprint},db={readQdna:async()=>({identity,record,marker:{fingerprint:record.fingerprint}}),assertAgentNetworkEligible:async()=>{}};
+ const session=sessionNonce(),wire=await signP2P(db,context,{room:PILOT_ROOM,session,kind:'presence',scope:'pilot',sdp:JSON.stringify({degree:0,slots:9,anchor:null})},()=>true);
+ let requests=0;
+ const handler=server.signalHandler({fetcher:async(_url,options)=>{requests++;assert.equal(JSON.parse(options.body)[0],'EVALSHA');
+ return new Response(JSON.stringify({result:[[200,JSON.stringify([{fingerprint:context.fingerprint,id:context.id,session,createdAt:wire.payload.createdAt,expiresAt:wire.payload.expiresAt,expansion:{degree:0,slots:9,anchor:null}}]),'[]'],5]}));}});
+ const call=async(w)=>{let result;const res={setHeader(){},status(code){this.code=code;return this;},json(data){result={status:this.code,data};return this;}};await handler({method:'POST',headers:{host:'example.test','x-mindling-network':'production-pilot',authorization:'Bearer '+token},body:{room:PILOT_ROOM,op:'join',session,wire:w,mailbox:true}},res);return result;};
+ const ok=await call(wire);assert.equal(ok.status,200,JSON.stringify(ok));assert.equal(requests,1);
+ const bad=structuredClone(wire);bad.payload.createdAt-=600000;bad.payload.expiresAt-=600000;const stale=await call(bad);assert.deepEqual(stale,{status:400,data:{error:'INVALID_SIGNATURE',reason:'PROOF_EXPIRED_OR_CLOCK_SKEW'}});assert.equal(requests,1);
+ const tampered=structuredClone(wire);tampered.signatures.postQuantum='A'.repeat(4412);const rejected=await call(tampered);assert.equal(rejected.status,400);assert.equal(rejected.data.error,'INVALID_SIGNATURE');assert.equal(requests,1);
+ }finally{for(const [key,value] of [['MINDLING_PRODUCTION_PILOT_TOKEN',previous.token],['MINDLING_NETWORK_REDIS_REST_URL',previous.url],['MINDLING_NETWORK_REDIS_REST_TOKEN',previous.redis]]){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
+});

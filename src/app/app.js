@@ -1,3 +1,4 @@
+import '../identity/qdna-browser-verification.js';
 import {quantumImprint} from '../ui/quantum-imprint.js';
 import {LiveNetworkBubbles} from '../ui/live-network-bubbles.js';
 import { PaymentClient } from '../payment/payment-client.js';

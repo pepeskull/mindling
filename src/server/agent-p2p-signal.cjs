@@ -84,7 +84,10 @@ return {result,n}
 function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
  return async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
-  const fail=(status,error)=>res.status(status).json({error});
+  const fail=(status,error,reason)=>res.status(status).json(reason?{error,reason}:{error});
+  // Distinguish a broken deployment import from an invalid signed envelope.
+  const verifier=async()=>verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;
+  const rejection=e=>({'Invalid P2P proof':'PROOF_FORMAT_OR_TIME','Invalid P2P envelope':'ENVELOPE_FORMAT','Invalid P2P identity':'IDENTITY_MISMATCH','Invalid P2P signatures':'SIGNATURE_MISMATCH','P2P session mismatch':'SESSION_MISMATCH','Noncanonical P2P proof':'NONCANONICAL_PROOF','Invalid expansion hint':'EXPANSION_HINT'})[e?.message]||'VERIFICATION_REJECTED';
   const metrics={requests:0,sentBytes:0,receivedBytes:0,luaCalls:0,unknown:0,scriptHits:0,scriptMisses:0};
   const report=()=>res.setHeader('X-Mindling-Redis-Metrics',JSON.stringify(metrics));
   report();
@@ -106,13 +109,19 @@ function signalHandler({fetcher=fetch,clock=Date.now,verify=null}={}){
    if(typeof room!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(room)||!['offer','answer','read-offer','read-answer','join','mail-send'].includes(op)||op!=='read-offer'&&(typeof session!=='string'||!/^[a-f0-9]{32}$/.test(session)))return fail(400,'INVALID_SIGNAL');
    let p={sender:'',recipient:''};
    if(op==='offer'||op==='answer'||op==='join'){
-    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{scope,room,session,kind:op==='join'?'presence':op,now:clock()});}catch{return fail(400,'INVALID_SIGNATURE');}
+    let check;try{check=await verifier();}catch{return fail(503,'VERIFIER_UNAVAILABLE');}
+    if(typeof check!=='function')return fail(503,'VERIFIER_UNAVAILABLE');
+    const now=clock(),createdAt=wire?.payload?.createdAt,expiresAt=wire?.payload?.expiresAt;
+    if(Number.isSafeInteger(createdAt)&&Number.isSafeInteger(expiresAt)&&(createdAt>now+30000||expiresAt<=now))return fail(400,'INVALID_SIGNATURE','PROOF_EXPIRED_OR_CLOCK_SKEW');
+    try{p=await check(wire,{scope,room,session,kind:op==='join'?'presence':op,now});}catch(e){return fail(400,'INVALID_SIGNATURE',rejection(e));}
    }
    if(op==='mail-send'){
     if(room.startsWith('mp-')||!descriptor(source)||!descriptor(target)||source.fingerprint===target.fingerprint||source.session!==session)return fail(400,'INVALID_MAIL_ROUTE');
     const kind=wire?.payload?.kind;
     if(!['offer','answer'].includes(kind)||(source.fingerprint<target.fingerprint)!==(kind==='offer'))return fail(400,'INVALID_MAIL_ROLE');
-    try{const check=verify||(await import('../network/agent-p2p-proof.js')).verifyP2P;p=await check(wire,{scope,room:pairRoom(room,source,target),kind,sender:source.fingerprint,recipient:target.fingerprint,now:clock()});if(p.mindlingId!==source.id)throw Error('Identity mismatch');}catch{return fail(400,'INVALID_SIGNATURE');}
+    let check;try{check=await verifier();}catch{return fail(503,'VERIFIER_UNAVAILABLE');}
+    if(typeof check!=='function')return fail(503,'VERIFIER_UNAVAILABLE');
+    try{p=await check(wire,{scope,room:pairRoom(room,source,target),kind,sender:source.fingerprint,recipient:target.fingerprint,now:clock()});if(p.mindlingId!==source.id)throw Error('Identity mismatch');}catch(e){return fail(400,'INVALID_SIGNATURE',rejection(e));}
    }
    const url=process.env.MINDLING_NETWORK_REDIS_REST_URL,redisToken=process.env.MINDLING_NETWORK_REDIS_REST_TOKEN;
    if(typeof url!=='string'||!url.startsWith('https://')||!redisToken)return fail(503,'SIGNAL_UNAVAILABLE');
