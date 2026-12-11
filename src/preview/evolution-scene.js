@@ -337,6 +337,10 @@ export class EvolutionScene {
   }
   pickCanonical(event) { const hit=this.pickCanonicalElement(event);return hit?.type==='neuron'?hit.id:null; }
   // Project the same remote geometry used for rendering, including camera/root transforms.
+  projectCenter(){
+    const point=new Float32Array(2);let x,y,visible=true;if(this.three){const v=new this.three.Vector3(0,0,0).applyMatrix4(this.root.matrixWorld).project(this.camera);x=(v.x+1)*this.width/2;y=(1-v.y)*this.height/2;visible=v.z>=-1&&v.z<=1;}else{this.project([0,0,0],0,point);[x,y]=point;}
+    return {x,y:y-Math.min(this.height*.19,95),visible};
+  }
   projectRemote(index) {
     const remote = this.buffers.remote[index], point = new Float32Array(2);
     const project = position => {

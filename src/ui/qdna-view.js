@@ -1,3 +1,4 @@
+import {drawQuantumImprint} from './quantum-imprint.js';
 import { QuantumHelix } from './quantum-helix.js';
 import { bindCertificateVerifier, signatureLabel } from './certificate-verifier.js';
 import { bindLivingIdentity } from './qdna-living-tools.js';
@@ -113,9 +114,7 @@ export class QdnaView {
   drawImprint(fingerprint) {
     if(this.imprintFingerprint===fingerprint)return;
     this.imprintFingerprint=fingerprint;
-    const svg = this.find('[data-imprint]'),passportSvg=this.find('[data-passport-imprint]'); svg.replaceChildren();passportSvg.replaceChildren();
-    if (!/^[a-f0-9]{96}$/i.test(fingerprint)) return;
-    for (let i=0;i<16;i++) { const n=parseInt(fingerprint.slice(i*6,i*6+6),16); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); for(const [k,val] of Object.entries({cx:60,cy:60,r:8+i*3,fill:'none',stroke:'currentColor','stroke-width':1+n%2,'stroke-opacity':.3+(n%50)/100,'stroke-dasharray':(2+n%17)+' '+(3+(n>>5)%13),transform:'rotate('+(n%360)+' 60 60)'})) c.setAttribute(k,val); svg.append(c);passportSvg.append(c.cloneNode(true)); }
+    drawQuantumImprint(this.find('[data-imprint]'),fingerprint);drawQuantumImprint(this.find('[data-passport-imprint]'),fingerprint);
   }
 
   setMode(mode) {

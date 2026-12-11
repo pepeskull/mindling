@@ -30,7 +30,7 @@ export class DeepDialogue{
   if(incoming)l.stats.verified++;
   if(p.kind==='review'){l.stats.reflections++;l.stats.deepReviews++;if(p.relation.type==='possible-conflict')l.stats.deepConflicts++;}
   if(p.kind==='question'&&p.parent)l.stats.deepFollowups++;
-  l.pulse(incoming?'incoming':'outgoing',p.id);l.onChange();
+  l.pulse(incoming?'incoming':'outgoing',p.id,p.kind==='acknowledge'?null:{text:deepText(p),kind:'Investigation · '+p.kind});l.onChange();
  }
  async send(p,{repeat=false}={}){
   const l=this.link;if(!this.session.active())return false;

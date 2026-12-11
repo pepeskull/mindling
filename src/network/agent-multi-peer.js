@@ -76,6 +76,7 @@ export class AgentMultiPeer{
  get knowledgeStatus(){return this.connections.length?'ready':'idle';}
  get conversations(){return new Map([...this.children.values()].flatMap(x=>[...x.agent.conversations]));}
  get traffic(){return [...this.children.values()].flatMap(x=>x.agent.traffic).filter(x=>x.until>Date.now()).slice(-96);}
+ get bubbleTraffic(){return [...this.children.values()].filter(x=>x.agent.active()).flatMap(x=>x.agent.bubbleTraffic||[]).filter(e=>e.until>Date.now()).sort((a,b)=>a.at-b.at).slice(-96);}
  get stats(){return [...this.children.values()].reduce((s,x)=>add(s,x.agent.stats),{...this.archive});}
  get candidateType(){return [...new Set([...this.children.values()].filter(x=>x.agent.active()).map(x=>x.agent.candidateType))].join(' · ')||'Unknown';}
  get establishedAt(){const times=[...this.children.values()].filter(x=>x.agent.active()).map(x=>x.agent.establishedAt);return times.length?Math.min(...times):0;}
