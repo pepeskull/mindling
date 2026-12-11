@@ -198,14 +198,16 @@ export class WebGLLook {
     glow.geometry.attributes.position.needsUpdate=true;
     glow.geometry.attributes.radius.needsUpdate=true;
     stageEdges.visible=mode==='synapses'||mode==='xray';
-    const count=view.morph.target.edges.length*BUDGET.curveSteps;
-    stageEdges.geometry.setDrawRange(Math.max(0,view.centralSegments-count)*2,count*2);
+    const focused=view.imprintMode&&view.buffers.focusedId,shape=focused?view.buffers.focusedMorph:view.morph;
+    const count=shape.target.edges.length*BUDGET.curveSteps;
+    const segments=focused?view.buffers.focusedSegments:view.centralSegments;
+    stageEdges.geometry.setDrawRange(Math.max(0,segments-count)*2,count*2);
     stageEdges.geometry.attributes.position.needsUpdate=true;
     stageEdges.material.opacity=mode==='synapses'?.42:.22;
     view.fibers.material.opacity=look.detail*.44;
     // The isolated fixture has no remote brains. Skip the reserved empty slots.
     const hasRemotes=view.morph.stage===7&&view.buffers.radii.subarray(BUDGET.neurons).some(radius=>radius>.001);
-    view.soma.count=hasRemotes?this.originalInstanceCount:view.morph.count;
+    view.soma.count=view.imprintMode?(focused?BUDGET.neurons:view.morph.count):hasRemotes?this.originalInstanceCount:view.morph.count;
     const wire=this.wires.get(view.soma);
     if(wire){
       wire.count=view.soma.count;
@@ -216,6 +218,7 @@ export class WebGLLook {
     }
     view.soma.instanceColor.array.fill(1);
     view.soma.instanceColor.needsUpdate=true;
+    if(focused){if(this.pickedEdge)this.pickedEdge.visible=false;return;}
     view.canonicalCores.geometry.attributes.color.array.fill(1);
     view.canonicalCores.geometry.attributes.color.needsUpdate=true;
     const material=view.canonicalFibers.material;

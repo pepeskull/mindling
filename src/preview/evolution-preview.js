@@ -180,8 +180,11 @@ export class EvolutionPreview {
       this.seedWeight=0;this.seedHost.style.opacity='0';this.growthHost.style.opacity='1';
       this.view.hideCanonicalCenter=false;
       if(visiting){
-        this.clearBrainActivity();
-        this.view.render(this.elapsed,delta,this.timeline.network);
+        if(this.liveAgentNetwork&&this.brainAppearance){
+          this.brainAppearance.clear();this.brainAppearance.prepare(this.seed.view,this.elapsed,this.motion.matches,true);
+          this.view.render(this.elapsed,delta,this.timeline.network,this.brainAppearance);
+          if(!this.view.three&&this.view.width>0&&this.view.height>0)this.brainAppearance.drawCanvas();
+        }else{this.clearBrainActivity();this.view.render(this.elapsed,delta,this.timeline.network);}
       }
       else this.seed.render(now/1000,delta,this.timeline.network);
     }else{

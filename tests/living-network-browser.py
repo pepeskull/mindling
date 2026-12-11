@@ -59,6 +59,9 @@ with sync_playwright() as p:
     assert page.locator('#network-view [data-agent-knowledge] .agent-sharing').count()==1
     assert page.locator('#network-view .integration-panel').count()==1
     assert page.locator('.right-panel .agent-discovery-imprint').first.evaluate('(n)=>n.innerHTML===expectedImprint')
+    assert page.locator('.preview-peer-imprint:visible').count()==4
+    assert page.locator('.preview-peer-imprint .agent-discovery-imprint').first.evaluate('(n)=>n.innerHTML===expectedImprint')
+    assert page.evaluate('a.view.buffers.radii.slice(240).every(r=>r===0)')
     assert page.evaluate('''()=>{const p=document.querySelector('.right-panel'),r=p.getBoundingClientRect();return p.scrollHeight<=p.clientHeight+1&&r.bottom<innerHeight-30;}''')
     page.evaluate('''()=>{a.agentDiscovery.bubbleTraffic=[{id:'one',peer:fp(2),direction:'incoming',kind:'Investigation',text:'Learned: Behavior trees',at:Date.now(),until:Date.now()+7500}];step();}''')
     expect(page.locator('.live-neural-bubble')).to_be_visible()
@@ -74,13 +77,15 @@ with sync_playwright() as p:
     assert page.evaluate('''async()=>{const {newPostQuantumKey,signPostQuantum,verifyPostQuantumAsync,verificationPerformance}=await import('/src/identity/qdna-crypto.js');const key=newPostQuantumKey(),msg=new Uint8Array([1,2,3]);const sig=signPostQuantum(msg,key.secretKey);key.secretKey.fill(0);return await verifyPostQuantumAsync(sig,msg,key.publicKey)&&!await verifyPostQuantumAsync(sig,new Uint8Array([1,2,4]),key.publicKey)&&verificationPerformance().workerChecks>=2;}''')
     page.screenshot(path=str(OUT/'dashboard.png'))
     # Label click and camera settlement use the actual controller, not a mock view.
-    page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0002').click()
+    page.locator('.preview-peer-imprint').first.click()
     page.evaluate('step()')
     expect(page.locator('.live-explorer-return')).to_be_visible()
     expect(page.locator('.live-explorer')).not_to_be_visible()
     expect(page.locator('#interaction-form')).not_to_be_visible()
     expect(page.locator('[data-explorer-target]')).to_contain_text('ML-0000-0000-0002')
     assert page.evaluate("a.external.locked && a.view.buffers.focusedId===fp(2)")
+    assert page.evaluate('a.view.buffers.segmentCount>2048 && a.view.buffers.radii.slice(240).every(r=>r===0)')
+    assert page.locator('.preview-peer-imprint:visible').count()==3
     assert page.evaluate("a.timeline.network.peers.filter(p=>p.id).map(p=>p.id).join(',')===[fp(1),fp(3),fp(4)].join(',')")
     assert page.evaluate("(()=>{try{a.external.assertWritable();return false}catch{return true}})()")
     assert page.evaluate('''()=>{let v=a.view,point=new Float32Array(2);v.project([1,0,0],0,point);const before=point[0];a.interaction.zoomTo(1.35);step();v.project([1,0,0],0,point);const after=point[0];a.interaction.zoomTo(1);step();return Math.abs(after-v.width/2)>Math.abs(before-v.width/2)*1.2;}''')

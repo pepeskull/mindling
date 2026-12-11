@@ -52,3 +52,10 @@
 /* Public navigation remains usable on the mobile compatibility screen. */
 .desktop-required .compatibility-links { display: flex; justify-content: center; gap: 12px; margin-top: 20px; }
 .desktop-required .compatibility-links a { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; min-height: 44px; padding: 8px; color: var(--accent); text-decoration: none; font-size: 11px; }
+
+/* Live peers are identity billboards, not additional animated brain meshes. */
+.preview-peer-imprint{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:rgba(8,13,14,.86);color:var(--accent,#9bd5c5);box-shadow:none;z-index:1}
+.preview-peer-imprint[hidden]{display:none}
+.preview-peer-imprint .agent-discovery-imprint{display:block;width:100%;height:100%;color:inherit;pointer-events:none}
+.preview-peer-imprint:hover,.preview-peer-imprint:focus-visible{color:#d7f5eb;outline:1px solid currentColor;outline-offset:3px}
+.preview-peer-label{z-index:2}

@@ -26,11 +26,11 @@ export class DashboardBrainAppearance {
     this.nextIdle=null;
   }
 
-  prepare(view,now,reduced){
+  prepare(view,now,reduced,readOnly=false){
     this.view=view;
-    this.selection=view.selection;
-    this.activeCues=[];
-    if(this.mode!=='activity')return;
+    this.selection=readOnly?null:view.selection;
+    this.activeCues=[];this.readOnly=readOnly;
+    if(readOnly||this.mode!=='activity')return;
     const edges=new Map(view.data.canonicalNetwork.synapses.map(edge=>[edge.id,edge]));
     const first=edges.keys().next().value;
     this.nextIdle??=now+IDLE_INTERVAL;
@@ -50,7 +50,7 @@ export class DashboardBrainAppearance {
 
   drawCanvas(){
     this.canvas??=new CanvasLook(this.view);
-    this.canvas.draw(this.mode,this.profile,this.activeCues,this.selection);
+    this.canvas.draw(this.mode,this.profile,this.activeCues,this.selection,this.readOnly);
   }
 
   get profile(){return this.mode==='neural'?'soft':this.mode;}

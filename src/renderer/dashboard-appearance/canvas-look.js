@@ -41,13 +41,14 @@ export class CanvasLook {
     c.stroke();
   }
 
-  draw(mode,profile,activity,selected){
+  draw(mode,profile,activity,selected,readOnly=false){
     const {canvas,overlay,context:c}=this;
     canvas.style.filter=FILTERS[profile];canvas.style.opacity=ALPHAS[profile]??1;
     if(overlay.width!==canvas.width||overlay.height!==canvas.height){overlay.width=canvas.width;overlay.height=canvas.height;}
     const {width,height}=this.view;
     c.setTransform(overlay.width/width,0,0,overlay.height/height,0,0);
     c.clearRect(0,0,width,height);
+    if(readOnly)return; // Never project the owner's private canonical edges in a visit.
     if(['synapses','xray'].includes(mode))for(const edge of this.view.data.canonicalNetwork.synapses){
       const weight=Number.isFinite(edge.strength)?Math.min(1,Math.max(0,edge.strength)):0;
       this.traceSegment(edge,0,1,mode==='xray'?'rgba(255,255,255,.56)':'rgba(255,255,255,.65)',.7+weight*.9);
