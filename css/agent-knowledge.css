@@ -46,3 +46,5 @@
 .live-neural-bubble small{display:block;color:#89e1bf;font-size:8px;font-weight:550;letter-spacing:.11em;text-transform:uppercase;margin-bottom:5px}
 .live-neural-bubble p{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.live-neural-bubble{transition:none}}
+
+.live-explorer{width:min(245px,calc(100% - 32px));padding:14px;max-height:none;overflow:visible}.live-explorer>strong{font-size:9px;color:#8ce5c5;letter-spacing:.13em}.live-explorer h2{overflow-wrap:anywhere;font-size:15px;margin:9px 0}.live-explorer p{font-size:10px;color:var(--text-secondary);margin:7px 0}.live-explorer dl:empty{display:none}.live-explorer button{font-size:11px;width:100%;margin-top:7px}

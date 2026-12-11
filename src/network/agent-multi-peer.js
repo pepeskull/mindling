@@ -76,6 +76,7 @@ export class AgentMultiPeer{
  get knowledgeStatus(){return this.connections.length?'ready':'idle';}
  get conversations(){return new Map([...this.children.values()].flatMap(x=>[...x.agent.conversations]));}
  get traffic(){return [...this.children.values()].flatMap(x=>x.agent.traffic).filter(x=>x.until>Date.now()).slice(-96);}
+ get topologyReports(){const now=Date.now();return [...this.children].flatMap(([sender,x])=>x.agent.active()&&x.topology?.expiresAt>now?[{sender,...x.topology}]:[]);}
  get bubbleTraffic(){return [...this.children.values()].filter(x=>x.agent.active()).flatMap(x=>x.agent.bubbleTraffic||[]).filter(e=>e.until>Date.now()).sort((a,b)=>a.at-b.at).slice(-96);}
  get stats(){return [...this.children.values()].reduce((s,x)=>add(s,x.agent.stats),{...this.archive});}
  get candidateType(){return [...new Set([...this.children.values()].filter(x=>x.agent.active()).map(x=>x.agent.candidateType))].join(' · ')||'Unknown';}
@@ -271,7 +272,7 @@ export class AgentMultiPeer{
    for(const x of active){
     if(!this.current(g))return;
     const neighbors=active.filter(y=>y!==x).map(y=>memberShape(y.member)).sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
-    if(!neighbors.length)continue;
+    if(!neighbors.length&&this.scope!=='pilot'&&!x.lastIntro)continue;
     const body=JSON.stringify({community:this.room,self:memberShape(this.own),neighbors});
     // Refresh only if the topology changes or the route lease needs renewal.
     if(x.lastIntro===body&&now-(x.lastIntroAt||0)<INTRO_REFRESH_MS)continue;
@@ -298,7 +299,7 @@ export class AgentMultiPeer{
    const p=await verifyP2P(wire,{scope:this.scope,room:link.room,session:link.session,kind:'mesh-intro',sender:link.peer.fingerprint,recipient:this.context.fingerprint});
    const body=JSON.parse(p.sdp);
    if(!body||Object.keys(body).join(',')!=='community,self,neighbors'||body.community!==this.room||!validDescriptor(body.self)||!sameMember(body.self,neighbor.member)||!Array.isArray(body.neighbors)||body.neighbors.length>16||body.neighbors.some(m=>!validDescriptor(m)))throw Error('Invalid P2P introduction');
-   if(!this.current(g)||!link.active()||p.createdAt<=(neighbor.introAt||0))return;neighbor.introAt=p.createdAt;link.stats.verified++;link.stats.introductions++;
+   if(!this.current(g)||!link.active()||p.createdAt<=(neighbor.introAt||0))return;neighbor.introAt=p.createdAt;neighbor.topology={createdAt:p.createdAt,expiresAt:p.expiresAt,neighbors:body.neighbors.filter(m=>m.fingerprint!==body.self.fingerprint).map(memberShape)};link.stats.verified++;link.stats.introductions++;
    for(const m of body.neighbors){
     if(m.fingerprint===this.context.fingerprint||m.fingerprint===link.peer.fingerprint)continue;
     const child=this.children.get(m.fingerprint);

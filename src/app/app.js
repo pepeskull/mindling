@@ -410,6 +410,7 @@ export class MindlingApp extends EvolutionPreview {
   }
 
   refreshNetwork() {
+    if(this.external?.locked){this.external.refresh();this.bubbles?.clear();return;}
     const n=this.timeline.network;
     const connections=this.agentNetworkStatus?.context&&this.agentDiscovery?this.agentDiscovery.connections:[];
     n.setLivePeers(this.timeline.stage,connections.map(p=>({...p,id:p.fingerprint,name:p.id,stage:7,lifeState:'ALIVE',demo:false,connections:[]})));

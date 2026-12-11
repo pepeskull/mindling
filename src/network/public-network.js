@@ -16,7 +16,7 @@ export function publicNode(input) {
   }
   return Object.freeze({id:input.id,name:input.name,stage:input.stage,demo:input.demo===true,
     publicIdentity:typeof input.publicIdentity==='string'?input.publicIdentity:null,
-    lifeState:input.lifeState,life:Object.freeze(life),connections:Object.freeze([...new Set((input.connections||[]).filter(id=>typeof id==='string'&&id!==input.id))])});
+    lifeState:input.lifeState,life:Object.freeze(life),topologyKnown:input.topologyKnown===true,direct:input.direct===true,expiresAt:Number.isFinite(input.expiresAt)?input.expiresAt:0,reportedAt:Number.isFinite(input.reportedAt)?input.reportedAt:0,connections:Object.freeze([...new Set((input.connections||[]).filter(id=>typeof id==='string'&&id!==input.id))])});
 }
 export const DEMO_NODES=Object.freeze(DEMO.map(publicNode));
 export class PublicNetwork {
