@@ -56,7 +56,7 @@ export class WebGLLook {
 
   captureEvolution(view){
     this.evolution=view;
-    this.originalInstanceCount=view.soma.count;
+    this.originalInstanceCount=view.soma.instanceMatrix.count;
     this.scene.children.filter(o=>o.isLight).forEach(light=>this.lights.push([light,light.color.clone()]));
     for(const [key,kind] of [['soma','soma'],['fibers','detail'],['links','detail'],['pulses','pulse'],['discovery','accent'],
         ['canonicalCores','core'],['canonicalFibers','canonical']]) this.capture(view[key],kind);
@@ -198,7 +198,7 @@ export class WebGLLook {
     glow.geometry.attributes.position.needsUpdate=true;
     glow.geometry.attributes.radius.needsUpdate=true;
     stageEdges.visible=mode==='synapses'||mode==='xray';
-    const focused=view.imprintMode&&view.buffers.focusedId,shape=focused?view.buffers.focusedMorph:view.morph;
+    const focused=view.liveNetworkMode&&view.buffers.focusedId&&view.buffers.focusedMorph,shape=focused||view.morph;
     const count=shape.target.edges.length*BUDGET.curveSteps;
     const segments=focused?view.buffers.focusedSegments:view.centralSegments;
     stageEdges.geometry.setDrawRange(Math.max(0,segments-count)*2,count*2);
@@ -207,7 +207,8 @@ export class WebGLLook {
     view.fibers.material.opacity=look.detail*.44;
     // The isolated fixture has no remote brains. Skip the reserved empty slots.
     const hasRemotes=view.morph.stage===7&&view.buffers.radii.subarray(BUDGET.neurons).some(radius=>radius>.001);
-    view.soma.count=view.imprintMode?(focused?BUDGET.neurons:view.morph.count):hasRemotes?this.originalInstanceCount:view.morph.count;
+    // In a live mesh, renderThree already set the actual occupied instance range.
+    if(!view.liveNetworkMode)view.soma.count=hasRemotes?view.soma.count:view.morph.count;
     const wire=this.wires.get(view.soma);
     if(wire){
       wire.count=view.soma.count;
