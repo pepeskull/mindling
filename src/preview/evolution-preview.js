@@ -168,6 +168,7 @@ export class EvolutionPreview {
   schedule() { if (!this.disposed && this.view && this.seed && !document.hidden && !this.scenePaused && this.frame === null) this.frame = requestAnimationFrame(this.render); }
   render = now => {
     this.frame = null; if (this.disposed || document.hidden || this.scenePaused) return;
+    const frameStart=performance.now(),frameInterval=this.lastTime===null?0:now-this.lastTime;
     const delta = this.lastTime === null ? 0 : Math.max(0, (now - this.lastTime) / 1000); this.lastTime = now; this.elapsed += delta;
     this.external?.tick(delta);
     const ready = this.timeline.stage === 7 && this.transition === 1 && this.view.morph.progress === 1;
@@ -190,7 +191,9 @@ export class EvolutionPreview {
       if (this.seedWeight < 1) this.view.render(this.elapsed, delta, this.timeline.network);
     }
     if(this.external?.locked)this.inputFeedback?.clear();else this.inputFeedback?.render(now);
-    this.refreshNetwork(); this.schedule();
+    this.refreshNetwork();
+    if(this.liveAgentNetwork&&this.timeline.network.peers.some(p=>p.id&&p.link===1)&&frameInterval>0){const samples=this.networkFrameSamples||(this.networkFrameSamples=[]);samples.push([frameInterval,performance.now()-frameStart]);if(samples.length>240)samples.shift();}
+    this.schedule();
   };
   visibility = () => { if (document.hidden) { this.clearBrainActivity(); this.inputFeedback?.clear(); if (this.frame !== null) cancelAnimationFrame(this.frame); this.frame = null; } else { this.lastTime = null; this.schedule(); } };
   destroy() {

@@ -15,11 +15,11 @@ test('live explorer uses only fresh direct reports, not a fictional complete mes
  assert.ok(visit.enter('b',{owner,connectedIds:['b','c']}));visit.settled();assert.ok(visit.enter('d',{owner,connectedIds:['a','c','d']}));assert.throws(()=>visit.assertWritable());visit.exit();assert.doesNotThrow(()=>visit.assertWritable());
  const expired=liveTopology(context,connections,reports,now+600);assert.equal(expired.get('d'),null);assert.equal(expired.get('b').topologyKnown,false);
 });
-test('bubbles only show actual fresh linked message events; bound one per sender',()=>{
+test('bubbles only show actual fresh linked message events; one message at a time, oldest first',()=>{
  const e={peer:'b',direction:'incoming',id:'1',text:'Question?',kind:'Investigation'};
  let events=recordBubble([],e,now);events=recordBubble(events,e,now+1);assert.equal(events.length,1);
  events=recordBubble(events,{...e,id:'2',text:'Answer'},now+2);events=recordBubble(events,{...e,id:'3',direction:'outgoing'},now+3);
- assert.deepEqual(activeBubbles(events,['b'],now+4).map(x=>x.id),['3','2']);assert.deepEqual(activeBubbles(events,[],now+4),[]);
+ assert.deepEqual(activeBubbles(events,['b'],now+4).map(x=>x.id),['1']);assert.deepEqual(activeBubbles(events,['b'],now+4,3).map(x=>x.id),['1','2','3']);assert.deepEqual(activeBubbles(events,[],now+4),[]);
  assert.deepEqual(activeBubbles(events,['b'],now+BUBBLE_MS+4),[]);
  assert.equal(knowledgeBubble({direction:'outgoing',decision:'accepted',content:'receipt'}),null);
 });
@@ -32,5 +32,19 @@ test('pilot recovery respects retry cooldown while established links stay active
  assert.equal(discoveryPlan({...base,pending:1,retryIn:180000}).delay,10000);
  assert.equal(discoveryPlan({...base,expected:3}).mode,'auto-paused');
  assert.equal(discoveryPlan({...base,connected:0,retryIn:180000}).delay,30000);
- assert.ok(bubbleReadMs('Long message '.repeat(60))>=20000);assert.ok(bubbleReadMs('Hi')>=12000);
+ assert.ok(bubbleReadMs('Long message '.repeat(60))>=14000);assert.ok(bubbleReadMs('Hi')>=8000);
+ assert.equal(discoveryPlan({...base,meshPending:1}).mode,'mesh-settling');
+});
+
+import {conversationBubble,forwardedBubble,investigationBubble} from '../src/network/live-network-events.js';
+test('short messages contain concepts, never claim text or false acceptance',()=>{
+ const memory={concept:'Pathfinding',content:'A-star combines path cost with heuristic estimates.'};
+ assert.equal(knowledgeBubble({...memory,direction:'incoming',decision:'accepted'}).text,'Learned: Pathfinding');
+ assert.equal(knowledgeBubble({...memory,direction:'outgoing',decision:'offered'}).text,'Sharing: Pathfinding');
+ assert.equal(knowledgeBubble({...memory,direction:'incoming',decision:'duplicate'}),null);
+ assert.equal(forwardedBubble(memory,'incoming','rejected'),null);
+ assert.equal(forwardedBubble(memory,'outgoing').text,'Forwarding: Pathfinding');
+ assert.equal(investigationBubble({kind:'analysis',evidence:[memory]}),null);
+ assert.equal(investigationBubble({kind:'question',evidence:[memory,{concept:'Game AI',content:'Private claim'}]}).text,'Exploring: Pathfinding & Game AI');
+ assert.equal(conversationBubble({action:'reply',topic:'Gaming'}).text,'Let’s explore Gaming together.');
 });

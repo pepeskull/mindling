@@ -126,5 +126,5 @@ export async function authorizePilot(token,fetcher=globalThis.fetch){
  if(!response.ok||!(await response.json()).authorized)throw Error('Production pilot authorization failed.');
 }
 export function createPilotTransport(db,onChange,{token,onKnowledge,fetcher=globalThis.fetch}){
- const meter=new NetworkMeter();const transport=new AgentMultiPeer(db,onChange,{room:PILOT_ROOM,scope:'pilot',capacity:Math.min(16,navigator.deviceMemory&&navigator.deviceMemory<=2?4:navigator.hardwareConcurrency>=12&&navigator.deviceMemory>=8?16:9),fetcher:(url,opts)=>meter.measure('p2p-signal',opts.body,()=>fetcher(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token,'X-Mindling-Network':'production-pilot'}})),onKnowledge});transport.meter=meter;return transport;
+ const meter=new NetworkMeter();const transport=new AgentMultiPeer(db,onChange,{room:PILOT_ROOM,scope:'pilot',capacity:Math.min(16,navigator.deviceMemory&&navigator.deviceMemory<=2?4:navigator.hardwareConcurrency>=12&&navigator.deviceMemory>=8?16:9),fetcher:(url,opts)=>meter.measure('p2p-signal:'+JSON.parse(opts.body).op,opts.body,()=>fetcher(url,{...opts,headers:{...opts.headers,Authorization:'Bearer '+token,'X-Mindling-Network':'production-pilot'}})),onKnowledge});transport.meter=meter;return transport;
 }
