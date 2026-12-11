@@ -43,7 +43,8 @@ SETUP='''async()=>{
 }'''
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True,args=['--no-sandbox'])
-    page=browser.new_page(viewport={'width':1500,'height':940},reduced_motion='reduce')
+    context=browser.new_context(viewport={'width':1500,'height':940},reduced_motion='reduce')
+    page=context.new_page()
     errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.route(base+'/js/bootstrap.js',lambda r:r.fulfill(body='',content_type='application/javascript'))
