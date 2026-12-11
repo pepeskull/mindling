@@ -84,7 +84,7 @@ export class AgentMultiPeer{
  get establishedAt(){const times=[...this.children.values()].filter(x=>x.agent.active()).map(x=>x.agent.establishedAt);return times.length?Math.min(...times):0;}
  get links(){return [...this.children].map(([fingerprint,x])=>({fingerprint,id:x.member.id,mode:x.agent.mode,error:x.agent.error,stats:{...x.agent.stats},path:x.agent.candidateType,establishedAt:x.agent.establishedAt,via:x.via?'P2P introduction':this.automatic?'Redis mailbox':'Redis signaling'}));}
  get pending(){return [...this.children.values()].filter(x=>['signaling','authenticating'].includes(x.agent.mode)).length;}
- get expected(){const known=new Set(this.connections.map(c=>c.fingerprint));for(const m of this.members.values())if(validMember(m)&&m.fingerprint!==this.context?.fingerprint)known.add(m.fingerprint);for(const r of this.routes.values())if(r.expiresAt>Date.now())known.add(r.member.fingerprint);return Math.min(this.capacity,known.size);}
+ get expected(){const known=new Set(this.connections.map(c=>c.fingerprint));for(const m of this.members.values())if(validMember(m)&&m.fingerprint!==this.context?.fingerprint)known.add(m.fingerprint);for(const r of this.routes.values())if(r.expiresAt>Date.now()&&(this.scope!=='pilot'||this.children.get(r.via)?.agent.active()))known.add(r.member.fingerprint);return Math.min(this.capacity,known.size);}
  get discoveryDiagnostics(){return {mode:this.discoveryMode,connected:this.connections.length,expected:this.expected,pending:this.pending,pendingMailbox:this.pendingMailbox,nextWake:this.nextWake,scans:this.scans,quiet:this.quiet,failedScans:this.failedScans,retryIn:this.retryIn,lastScanAt:this.lastScanAt||0,scanReasons:{...this.scanReasons},failures:[...this.failures.values()].map(({error,attempt,retryAt})=>({error,attempt,retryAt})),activity:this.activity.slice(0,12)};}
  get retryIn(){const now=Date.now(),times=[...this.children.values()].filter(x=>x.retryAt>now).map(x=>x.retryAt-now);return times.length?Math.min(...times):0;}
  get pendingMailbox(){return [...this.children.values()].filter(x=>!x.via&&['signaling','authenticating'].includes(x.agent.mode)).length;}
@@ -140,7 +140,7 @@ export class AgentMultiPeer{
    if(this.scope==='pilot'&&this.pendingMailbox&&this.nextWake>Date.now()+MAIL_SCAN_MS)this.schedule(this.generation);
    else if(this.scope==='pilot'&&n>0&&n>=this.expected&&!this.pending&&this.discoveryMode!=='auto-paused'&&this.scans>=2&&Date.now()-this.startedAt>=MIN_BOOTSTRAP_MS&&(this.quiet>=2||Date.now()-this.startedAt>=INITIAL_WINDOW_MS))this.schedule(this.generation);
    else if(this.meshSettling&&(this.discoveryMode==='auto-paused'||this.discoveryMode==='recovering'||this.discoveryMode==='bootstrap'))this.schedule(this.generation);
-   else if(this.discoveryMode==='mesh-settling'&&!this.meshSettling){if(n>=this.expected&&!this.pending)this.schedule(this.generation);else this.wakeRecovery();}
+   else if(this.discoveryMode==='mesh-settling'&&!this.meshSettling&&!(this.scope==='pilot'&&this.pending&&!this.pendingMailbox)){if(n>=this.expected&&!this.pending)this.schedule(this.generation);else this.wakeRecovery();}
    else if(this.discoveryMode==='auto-paused'&&(n<this.expected||!n||this.pending))this.wakeRecovery();
   }
   this.mode=n?'multi':this.error?'failed':'signaling';this.state=n?'ready':this.error?'unavailable':'discovering';this.onChange();
@@ -287,7 +287,7 @@ export class AgentMultiPeer{
     }catch{ /* independent peer failure; next cycle may retry */ }
    }
    for(const r of this.routes.values())if(this.current(g))await this.tryRoute(r,g);
-   if(this.expansion&&this.discoveryEnabled&&!this.scanning&&this.discoveryMode==='mesh-settling'&&!this.meshSettling){if(this.connections.length>=this.expected&&!this.pending)this.schedule(g);else this.wakeRecovery();}
+   if(this.expansion&&this.discoveryEnabled&&!this.scanning&&this.discoveryMode==='mesh-settling'&&!this.meshSettling&&!(this.scope==='pilot'&&this.pending&&!this.pendingMailbox)){if(this.connections.length>=this.expected&&!this.pending)this.schedule(g);else this.wakeRecovery();}
   }catch(e){if(this.current(g))this.note('P2P discovery deferred: '+String(e.message).slice(0,100));}
   finally{if(this.current(g)){this.meshBusy=false;this.update();}}
  }

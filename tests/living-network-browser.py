@@ -71,7 +71,7 @@ with sync_playwright() as p:
     page.evaluate('''()=>{for(const b of a.bubbles.items.values())b.readUntil=0;step();a.bubbles.nextMessageAt=0;step();}''')
     expect(page.locator('.live-neural-bubble p')).to_have_text('Learned: Input buffering')
     assert page.locator('.live-neural-bubble').count()==1
-    assert page.evaluate('''async()=>{const {newPostQuantumKey,signPostQuantum,verifyPostQuantumAsync}=await import('/src/identity/qdna-crypto.js');const key=newPostQuantumKey(),msg=new Uint8Array([1,2,3]);const sig=signPostQuantum(msg,key.secretKey);key.secretKey.fill(0);return await verifyPostQuantumAsync(sig,msg,key.publicKey)&&!await verifyPostQuantumAsync(sig,new Uint8Array([1,2,4]),key.publicKey);}''')
+    assert page.evaluate('''async()=>{const {newPostQuantumKey,signPostQuantum,verifyPostQuantumAsync,verificationPerformance}=await import('/src/identity/qdna-crypto.js');const key=newPostQuantumKey(),msg=new Uint8Array([1,2,3]);const sig=signPostQuantum(msg,key.secretKey);key.secretKey.fill(0);return await verifyPostQuantumAsync(sig,msg,key.publicKey)&&!await verifyPostQuantumAsync(sig,new Uint8Array([1,2,4]),key.publicKey)&&verificationPerformance().workerChecks>=2;}''')
     page.screenshot(path=str(OUT/'dashboard.png'))
     # Label click and camera settlement use the actual controller, not a mock view.
     page.locator('.preview-peer-label').filter(has_text='ML-0000-0000-0002').click()

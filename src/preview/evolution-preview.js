@@ -192,7 +192,7 @@ export class EvolutionPreview {
     }
     if(this.external?.locked)this.inputFeedback?.clear();else this.inputFeedback?.render(now);
     this.refreshNetwork();
-    if(this.liveAgentNetwork&&this.timeline.network.peers.some(p=>p.id&&p.link===1)&&frameInterval>0){const samples=this.networkFrameSamples||(this.networkFrameSamples=[]);samples.push([frameInterval,performance.now()-frameStart]);if(samples.length>240)samples.shift();}
+    if(this.liveAgentNetwork&&this.timeline.network.peers.some(p=>p.id&&p.link===1)&&frameInterval>0){const samples=this.networkFrameSamples||(this.networkFrameSamples=[]);samples.push([frameInterval,performance.now()-frameStart]);if(samples.length>240)samples.shift();}else if(this.liveAgentNetwork)this.networkFrameSamples=[];
     this.schedule();
   };
   visibility = () => { if (document.hidden) { this.clearBrainActivity(); this.inputFeedback?.clear(); if (this.frame !== null) cancelAnimationFrame(this.frame); this.frame = null; } else { this.lastTime = null; this.schedule(); } };

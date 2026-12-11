@@ -301,13 +301,16 @@ export class EvolutionScene {
     this.root.scale.setScalar(this.focusScale*(this.useSharedFraming?this.framing.zoom:this.interaction.zoom*framing*(this.liveFit||1)) * (this.reduced ? 1 : 1 + .008 * Math.sin(elapsed)));
     const shift=new this.three.Vector3(...this.focus).applyEuler(this.root.rotation).multiplyScalar(-this.root.scale.x);this.root.position.copy(shift);
     let last=network.peers.length;while(last>0&&!network.peers[last-1]?.id)last--;this.soma.count=BUDGET.neurons+Math.min(last,b.remote.length)*BUDGET.remoteNeurons;
+    const regions=this.uploadedRegions||(this.uploadedRegions=new Int16Array(MAX_NODES).fill(-1));let changedColor=false;
     for (let i = 0; i < this.soma.count; i++) {
       this.matrix.position.fromArray(b.positions, i * 3); this.matrix.scale.setScalar(b.radii[i]); this.matrix.updateMatrix(); this.soma.setMatrixAt(i, this.matrix.matrix);
-      this.color.setHex(COLORS[b.regions[i]]); this.soma.setColorAt(i, this.color);
+      if(regions[i]!==b.regions[i]){regions[i]=b.regions[i];this.color.setHex(COLORS[b.regions[i]]);this.soma.setColorAt(i,this.color);changedColor=true;}
     }
     this.drawCanonicalThree(elapsed);
-    this.soma.instanceMatrix.needsUpdate = true; this.soma.instanceColor.needsUpdate = true;
-    for (const [object, count] of [[this.fibers, b.segmentCount * 2], [this.links, b.networkCount * 2], [this.pulses, b.pulseCount]]) { object.geometry.setDrawRange(0, count); object.geometry.attributes.position.needsUpdate = true; }
+    // Upload only live instances/vertices, not the full reserved 16-peer capacity.
+    const upload=(attr,count)=>{if(!attr||count<=0)return;attr.clearUpdateRanges?.();attr.addUpdateRange?.(0,count);attr.needsUpdate=true;};
+    upload(this.soma.instanceMatrix,this.soma.count*16);if(changedColor)upload(this.soma.instanceColor,this.soma.count*3);
+    for (const [object, count] of [[this.fibers, b.segmentCount * 2], [this.links, b.networkCount * 2], [this.pulses, b.pulseCount]]) { object.geometry.setDrawRange(0, count);upload(object.geometry.attributes.position,count*3); }
     this.discovery.visible = network.state === 'DISCOVERING' && !this.reduced;
     this.discovery.scale.setScalar(1 + network.elapsed * 1.6); this.discovery.material.opacity = Math.max(0, .35 - network.elapsed * .16);
     appearance?.drawThree(this.scene,this.renderer);

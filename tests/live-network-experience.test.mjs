@@ -48,3 +48,23 @@ test('short messages contain concepts, never claim text or false acceptance',()=
  assert.equal(investigationBubble({kind:'question',evidence:[memory,{concept:'Game AI',content:'Private claim'}]}).text,'Exploring: Pathfinding & Game AI');
  assert.equal(conversationBubble({action:'reply',topic:'Gaming'}).text,'Let’s explore Gaming together.');
 });
+
+import {AgentMultiPeer} from '../src/network/agent-multi-peer.js';
+test('four pilot peers: established links stay paused through repeated callbacks; mailbox wake is bounded',t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:600000});
+ let requests=0;const managers=[];
+ const ids=[1,2,3,4].map(i=>({id:'ML-0000-0000-000'+i,fingerprint:String(i).repeat(96),session:String(i).repeat(32),createdAt:Date.now(),expiresAt:Date.now()+300000}));
+ try{
+  for(const own of ids){const m=new AgentMultiPeer({},()=>{},{room:'production-pilot-v449',scope:'pilot',fetcher:async()=>{requests++;throw Error('Unexpected Redis call');}});managers.push(m);
+   Object.assign(m,{context:{id:own.id,fingerprint:own.fingerprint},nonce:own.session,controller:new AbortController(),startedAt:Date.now()-120000,scans:5,quiet:4,discoveryMode:'recovering'});
+   for(const other of ids.filter(x=>x!==own)){m.members.set(other.fingerprint,other);m.children.set(other.fingerprint,{member:other,agent:{mode:'p2p',active(){return this.mode==='p2p';},connections:[{fingerprint:other.fingerprint}],stats:{},stop(){this.mode='disconnected';}}});}
+   m.update();assert.equal(m.discoveryMode,'auto-paused');assert.ok(m.nextWake-Date.now()>=300000);
+  }
+  for(let i=0;i<120;i++){t.mock.timers.tick(1000);for(const m of managers)m.update();}
+  assert.equal(requests,0);assert.ok(managers.every(m=>m.discoveryMode==='auto-paused'&&m.connections.length===3));
+  const m=managers[0],member={id:'ML-0000-0000-0005',fingerprint:'5'.repeat(96),session:'5'.repeat(32),createdAt:Date.now(),expiresAt:Date.now()+300000};
+  m.members.set(member.fingerprint,member);m.children.set(member.fingerprint,{member,via:ids[1].fingerprint,agent:{mode:'signaling',active:()=>false,stats:{},stop(){}}});m.update();assert.equal(m.discoveryMode,'mesh-settling');
+  t.mock.timers.tick(46000);assert.equal(requests,0);
+  m.children.get(member.fingerprint).via=null;m.update();assert.ok(m.nextWake-Date.now()<=10000);
+ }finally{for(const m of managers)m.stop();t.mock.timers.reset();}
+});
