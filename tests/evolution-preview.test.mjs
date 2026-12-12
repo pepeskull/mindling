@@ -119,3 +119,9 @@ test('prepared satellite detail and rebased full brain share all 240 positions a
  view.beginTravel(owner);view.travelProgress(1);b.animate(m,n,3,true);const home=b.travel.detail;assert.equal(home,b.homeDetail);assert.equal(b.segmentCount,home.lines.length/6);
  view.focusBrain(null);view.endTravel();assert.deepEqual(b.positions.slice(0,240*3),home.positions);
 });
+
+test('return from a reported indirect peer fades without a fabricated satellite or invalid identity',()=>{
+ const view=new EvolutionScene(),b=view.buffers,m=view.morph,n=new NetworkSimulation();m.select(7,true);b.rebuild(m);view.centralSegments=b.segmentCount;
+ const id='c'.repeat(96),owner='d'.repeat(96);n.setLivePeers(7,[],10000);view.prepareHome(owner);view.focusBrain(id);b.animate(m,n,1,true);
+ view.beginTravel(null);view.travelProgress(1);b.animate(m,n,2,true);assert.equal(b.segmentCount,0);assert.ok(b.radii.every(r=>r===0));view.focusBrain(null);view.endTravel();assert.equal(b.centerReveal,0);
+});

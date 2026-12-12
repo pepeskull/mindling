@@ -54,7 +54,7 @@ export class ExternalView {
     a.view.selectedCanonical=null;this.returning=false;this.panel.hidden=this.app.liveAgentNetwork;if(this.app.liveAgentNetwork)this.returnButton.hidden=false;this.showNode();
     a.interaction.locked=true;
     if(a.liveAgentNetwork){
-      a.view.beginTravel(id);this.fitFrom=a.view.liveFit??1;this.fitTo=a.view.fitForPeers(liveVisitPeers(this.visit.graph,id));
+      a.view.beginTravel(id);this.reverseProgress=null;this.fitFrom=a.view.liveFit??1;this.fitTo=a.view.fitForPeers(liveVisitPeers(this.visit.graph,id));
     }
     this.trip=new CameraTrip(this.pose(),{focus:[...center],scale:1/REMOTE_SCALE},{reduced:a.motion.matches});
     this.returnButton.focus();return true;
@@ -76,12 +76,13 @@ export class ExternalView {
     if(this.app.liveAgentNetwork){
       const a=this.app,v=a.view;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;
       const home=this.liveGraph(),owner=a.agentNetworkStatus?.context?.fingerprint,neighbors=liveVisitPeers(home,owner),index=a.timeline.network.peers.findIndex(p=>p.id===owner);
-      this.fitFrom=v.liveFit??1;this.fitTo=v.fitForPeers(neighbors,this.savedPose.zoom);this.returnFromPose=a.interaction.capturePose();
+      this.fitFrom=v.liveFit??1;this.fitTo=v.fitForPeers(neighbors,this.savedPose.zoom);this.returnFromPose=a.interaction.capturePose();this.reverseProgress=null;
       if(index>=0&&v.buffers.focusedId){
         v.beginTravel(owner);this.trip=new CameraTrip(this.pose(),{focus:[...v.buffers.remote[index].center],scale:1/REMOTE_SCALE},{reduced:immediate||a.motion.matches});
       }else if(!v.buffers.focusedId){
         // Reverse an interrupted initial visit without rebuilding the current center.
-        v.buffers.travel=null;v.buffers.revealAfterCancel=true;this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});
+        if(v.buffers.travel){this.reverseProgress=v.buffers.travel.progress;v.buffers.travel.reversing=true;}
+        this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});
       }else{
         // An indirectly reported peer may have no known edge home. Do not invent
         // a camera path through a nonexistent connection; fade through the rebase.
@@ -105,7 +106,7 @@ export class ExternalView {
     if(!this.trip)return;
     if(a.motion.matches)this.trip.duration=0;
     const pose=this.trip.tick(delta);a.view.focus=pose.focus;a.view.focusScale=pose.scale;
-    if(a.liveAgentNetwork){const progress=this.trip.duration?Math.min(1,this.trip.elapsed/this.trip.duration):1,blend=progress*progress*(3-2*progress);a.view.travelProgress(blend);a.view.liveFitOverride=this.fitFrom+(this.fitTo-this.fitFrom)*blend;}
+    if(a.liveAgentNetwork){const progress=this.trip.duration?Math.min(1,this.trip.elapsed/this.trip.duration):1,blend=progress*progress*(3-2*progress);a.view.travelProgress(this.reverseProgress==null?blend:this.reverseProgress*(1-blend));a.view.liveFitOverride=this.fitFrom+(this.fitTo-this.fitFrom)*blend;}
     if(this.returning){
       const t=this.trip.duration?Math.min(1,this.trip.elapsed/this.trip.duration):1,b=t*t*(3-2*t),from=this.returnFromPose,to=this.savedPose;
       a.interaction.restorePose({rotation:{x:from.rotation.x+(to.rotation.x-from.rotation.x)*b,y:from.rotation.y+(to.rotation.y-from.rotation.y)*b},zoom:from.zoom+(to.zoom-from.zoom)*b,targetZoom:to.targetZoom});

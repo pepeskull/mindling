@@ -147,6 +147,10 @@ export class RenderBuffers {
     if(hideCenter&&!focused&&!fullFocus){this.segmentCount=0;this.radii.fill(0,0,BUDGET.neurons);}
     const travel=network.liveMode?this.travel:null,centerFade=travel?1-smooth(travel.progress/.85):1;
     if(travel&&travel.center){this.segmentCount=0;this.writeBrain(travel.center,0,[0,0,0],1,centerFade,elapsed,reduced,null,0,true);}
+    else if(this.centerReveal!==undefined&&this.homeDetail){
+      this.segmentCount=0;this.writeBrain(this.homeDetail,0,[0,0,0],1,smooth(this.centerReveal),elapsed,reduced,null,0,true);
+      if(this.centerReveal===1)this.centerReveal=undefined;
+    }
     const edges=fullFocus?this.focusedMorph.target.edges:focused?focused.edges:morph.target.edges;
     if(centerFade>.25&&!focused&&!reduced&&(!hideCenter||fullFocus)&&edges.length)for(let i=0;i<Math.min(24,morph.stage*3);i++){
       const [a,b,bend]=edges[(Math.floor(elapsed/3)*13+i*17)%edges.length],k=a*3,j=b*3;
@@ -248,7 +252,7 @@ export class EvolutionScene {
     if(!this.canonicalNetwork?.synapses.some(edge=>edge.id===route.synapse))return;
     this.canonicalSignal={...route,startedAt:performance.now()/1000};
   }
-  canonicalVisible(){return Boolean(this.canonicalNetwork)&&!this.buffers.focusedId&&this.focusScale===1;}
+  canonicalVisible(){return Boolean(this.canonicalNetwork)&&!this.buffers.focusedId&&!this.buffers.travel&&this.focusScale===1;}
   canonicalPoint(index,out){
     if(this.three){const v=new this.three.Vector3().fromArray(this.canonicalPositions,index*3).applyMatrix4(this.root.matrixWorld).project(this.camera);out[0]=(v.x+1)*this.width/2;out[1]=(1-v.y)*this.height/2;return v.z>=-1&&v.z<=1;}
     this.project(this.canonicalPositions,index*3,out);return true;
@@ -308,12 +312,16 @@ export class EvolutionScene {
   }
   prepareHome(id){this.buffers.prepareHome(id,this.morph);}
   beginTravel(id){
-    const b=this.buffers,detail=id===b.ownerId?b.homeDetail:b.prepareDetailed(id);
+    const b=this.buffers,detail=id===null?null:id===b.ownerId?b.homeDetail:b.prepareDetailed(id);
     b.travel={id,detail,progress:0,center:b.focusedDetail||b.homeDetail||b.snapshotMorph(this.morph)};
     b.preparedFocus={id,detail};b.peerReveal=1;
   }
   travelProgress(progress){if(this.buffers.travel)this.buffers.travel.progress=progress;}
-  endTravel(){this.buffers.travel=null;this.buffers.peerReveal=this.reduced?1:0;this.liveFitOverride=null;}
+  endTravel(){
+    const b=this.buffers,travel=b.travel;
+    if(travel?.id===null&&!this.reduced)b.centerReveal=0;
+    b.travel=null;b.preparedFocus=b.focusedId?b.preparedFocus:null;b.peerReveal=this.reduced||travel?.reversing?1:0;this.liveFitOverride=null;
+  }
   focusBrain(id){
     if(id)this.buffers.identities.get(id);
     this.buffers.focusedId=id;
@@ -345,6 +353,7 @@ export class EvolutionScene {
   render(elapsed, delta, network, appearance) {
     this.liveNetworkMode=Boolean(network.liveMode);
     if(this.buffers.peerReveal!==undefined&&this.buffers.peerReveal<1)this.buffers.peerReveal=this.reduced?1:Math.min(1,this.buffers.peerReveal+delta/.35);
+    if(this.buffers.centerReveal!==undefined)this.buffers.centerReveal=this.reduced?1:Math.min(1,this.buffers.centerReveal+delta/.35);
     if (this.morph.progress < 1) { this.morph.tick(delta); this.buffers.rebuild(this.morph); this.centralSegments = this.buffers.segmentCount; }
     this.buffers.segmentCount = this.centralSegments; this.buffers.animate(this.morph, network, elapsed, this.reduced, this.hideCanonicalCenter);
     this.updateCanonicalBuffers();
@@ -447,11 +456,12 @@ export class EvolutionScene {
   pickPeer(event) {
     const rect=this.canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*this.width/rect.width,y=(event.clientY-rect.top)*this.height/rect.height;
     return this.labelPeers?.find((peer,index)=>{
-      if(!peer.connected||peer.visibility<.99)return false;
+      if(!peer.connected||peer.visibility<.99||this.buffers.travel||(this.buffers.peerReveal??1)<.9)return false;
       const p=this.projectRemote(index);return p.visible&&Math.hypot(x-p.x,y-p.centerY)<=p.radius;
     })?.id || null;
   }
   updateLabels(peers) {
+    const previous=this.labelPeers||[],changed=previous.length!==peers.length||peers.some((peer,i)=>peer.id!==previous[i]?.id||peer.visibility!==previous[i]?.visibility||peer.name!==previous[i]?.name);
     this.labelPeers=peers;this.buffers.setRemoteLayout(peers.length);
     this.labels ||= [];
     while(this.labels.length>this.buffers.remote.length)this.labels.pop().remove();
@@ -466,10 +476,11 @@ export class EvolutionScene {
       const disabled=!peer?.connected||Boolean(this.interaction.locked);if(label.disabled!==disabled)label.disabled=disabled;
       const aria='Visit '+(peer?.name||'Mindling')+' — Agent Mind, '+BUDGET.remoteNeurons+' visual neurons'+(peer?.demo?', demo network':'');if(label.getAttribute('aria-label')!==aria)label.setAttribute('aria-label',aria);
     });
-    this.positionLabels();
+    this.positionLabels(changed);
   }
-  positionLabels(){
-    if(!this.labels?.length||!this.renderedPeers||!this.width||!this.height)return;
+  positionLabels(force=false){
+    if(!this.labels?.length||!this.renderedPeers||!this.width||!this.height||!force&&this.labelsPositionedFrame===this.labelFrame)return;
+    this.labelsPositionedFrame=this.labelFrame;
     const peers=this.labelPeers||[],placed=[];this.labelBounds=new Map();
     const travel=this.buffers.travel,reveal=this.buffers.peerReveal??1;
     const width=this.host.clientWidth,height=this.host.clientHeight,entries=[];
@@ -486,18 +497,26 @@ export class EvolutionScene {
     for(const {label,peer,anchor,opacity,half,height:labelHeight} of entries){
       const x=Math.max(half,Math.min(width-half,anchor.x)),baseY=Math.max(20,anchor.y);let targetY=baseY;
       for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(targetY-other.y)<22)targetY=other.y-22;
-      const offset=targetY-baseY,blend=this.reduced?1:1-Math.exp(-Math.max(0,this.labelDelta||.016)*20);
+      const offset=targetY-baseY,blend=this.reduced||!this.liveNetworkMode?1:1-Math.exp(-Math.max(0,this.labelDelta||.016)*20);
       label.collisionOffset=(label.collisionOffset||0)+(offset-(label.collisionOffset||0))*blend;
       const y=Math.max(labelHeight,baseY+label.collisionOffset);
       placed.push({x,y,half});this.labelBounds.set(peer.id,{x,y,half,top:y-labelHeight});
-      const transform='translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0) translate(-50%,-100%)',alpha=String(opacity);
-      if(label.style.transform!==transform)label.style.transform=transform;if(label.style.opacity!==alpha)label.style.opacity=alpha;
+      const alpha=String(opacity);
+      if(this.liveNetworkMode){
+        const transform='translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0) translate(-50%,-100%)';
+        if(label.style.left!=='0px')label.style.left='0px';if(label.style.top!=='0px')label.style.top='0px';
+        if(label.style.transform!==transform)label.style.transform=transform;if(label.style.willChange!=='transform, opacity')label.style.willChange='transform, opacity';
+      }else{
+        const left=Math.round(x)+'px',top=Math.round(y)+'px';if(label.style.left!==left)label.style.left=left;if(label.style.top!==top)label.style.top=top;
+        if(label.style.transform)label.style.transform='';if(label.style.willChange)label.style.willChange='';
+      }
+      if(label.style.opacity!==alpha)label.style.opacity=alpha;
     }
   }
   destroy() {
     if(this.disposed)return;this.disposed=true;
     if (this.scene) { this.scene.traverse(object => { if(object.isInstancedMesh)object.dispose(); object.geometry?.dispose(); if (object.material) object.material.dispose(); }); if(this.shareContext)releaseWebGL(this.renderer);else{this.renderer?.dispose(); this.renderer?.forceContextLoss();} }
-    this.buffers.identities.clear();
+    this.buffers.identities.clear();this.buffers.detailed.clear();this.buffers.homeDetail=null;this.buffers.homeSatellite=null;this.buffers.travel=null;
     this.labels?.forEach(label => label.remove()); this.labels = null;
     if(this.canvas?.parentElement===this.host)this.canvas.remove();
   }
