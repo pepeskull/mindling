@@ -1,7 +1,13 @@
 import { generateStage, BUDGET } from '../preview/evolution-model.js';
 import { seededValue } from '../renderer/neural-morphology.js';
 export function brainSeed(id){let value=2166136261;for(const char of id){value^=char.codePointAt(0);value=Math.imul(value,16777619);}return value>>>0;}
-// A fixed LOD is used in every role. Centering never swaps topology or adds nodes.
+// Stable neuron identity in both roles. Satellite fibers use a bounded LOD;
+// the scene prepares additional detail before a camera trip.
+export function brainBounds(positions){
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<positions.length;i++) {const a=i%3;min[a]=Math.min(min[a],positions[i]);max[a]=Math.max(max[a],positions[i]);}
+  return {min,max};
+}
 export function createBrainIdentity(id){
   const seed=brainSeed(id),shape=generateStage(7,seed),indices=Array.from({length:BUDGET.remoteNeurons},(_,i)=>Math.floor(i*shape.nodes.length/BUDGET.remoteNeurons));
   const lookup=new Map(indices.map((source,i)=>[source,i])),nodes=indices.map(i=>shape.nodes[i]);
@@ -16,7 +22,7 @@ export function createBrainIdentity(id){
   nodes.forEach((node,i)=>{const [x,y,z]=node.position,length=node.radius*4.19;for(let branch=0;branch<3;branch++){
     const angle=branch/3*Math.PI*2+seededValue(indices[i]*31+branch+seed);segment([x,y,z],[x+Math.cos(angle)*length,y+Math.sin(angle)*length,z+length*.2]);
   }});
-  return Object.freeze({id,seed,positions,radii,regions,edges,lines:new Float32Array(lines),nodeIds:indices.map(i=>`${id}:neuron:${i}`)});
+  return Object.freeze({id,seed,positions,radii,regions,edges,bounds:brainBounds(positions),lines:new Float32Array(lines),nodeIds:indices.map(i=>`${id}:neuron:${i}`)});
 }
 export class BrainIdentities {
   cache=new Map();

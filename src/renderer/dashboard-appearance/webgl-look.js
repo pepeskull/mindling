@@ -197,7 +197,7 @@ export class WebGLLook {
     glow.material.uniforms.haloRadius.value=look.radius;
     glow.geometry.attributes.position.needsUpdate=true;
     glow.geometry.attributes.radius.needsUpdate=true;
-    stageEdges.visible=mode==='synapses'||mode==='xray';
+    stageEdges.visible=!view.buffers.travel&&(mode==='synapses'||mode==='xray');
     const focused=view.liveNetworkMode&&view.buffers.focusedId&&view.buffers.focusedMorph,shape=focused||view.morph;
     const count=shape.target.edges.length*BUDGET.curveSteps;
     const segments=focused?view.buffers.focusedSegments:view.centralSegments;

@@ -49,9 +49,13 @@ export class ExternalView {
     if(first){
       this.savedNetwork=structuredClone({ownerStage:n.ownerStage,state:n.state,elapsed:n.elapsed,fade:n.fade,stopping:n.stopping,peers:n.peers});
       this.savedPose=a.interaction.capturePose();this.savedSelection=a.view.selectedCanonical;this.entryCenter=[...center];this.lockControls();
+      if(a.liveAgentNetwork)a.view.prepareHome(a.agentNetworkStatus?.context?.fingerprint);
     }
     a.view.selectedCanonical=null;this.returning=false;this.panel.hidden=this.app.liveAgentNetwork;if(this.app.liveAgentNetwork)this.returnButton.hidden=false;this.showNode();
     a.interaction.locked=true;
+    if(a.liveAgentNetwork){
+      a.view.beginTravel(id);this.fitFrom=a.view.liveFit??1;this.fitTo=a.view.fitForPeers(liveVisitPeers(this.visit.graph,id));
+    }
     this.trip=new CameraTrip(this.pose(),{focus:[...center],scale:1/REMOTE_SCALE},{reduced:a.motion.matches});
     this.returnButton.focus();return true;
   }
@@ -69,7 +73,22 @@ export class ExternalView {
   }
   returnHome(immediate=false){
     if(!this.locked||this.returning||this.cancelHop)return;
-    if(this.app.liveAgentNetwork){const a=this.app;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;const home=this.liveGraph(),owner=a.agentNetworkStatus?.context?.fingerprint,neighbors=liveVisitPeers(home,owner),index=neighbors.findIndex(n=>n.id===this.visit.selected);if(this.externalGraph&&index>=0){a.view.focusBrain(null);a.timeline.network.setLivePeers(7,neighbors);a.view.buffers.setRemoteLayout(a.timeline.network.peers.length);a.view.focus=[...a.view.buffers.remote[index].center];a.view.focusScale=1/REMOTE_SCALE;this.externalGraph=false;}this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});this.returnFromPose=a.interaction.capturePose();return;}
+    if(this.app.liveAgentNetwork){
+      const a=this.app,v=a.view;this.returning=true;a.interaction.locked=true;this.visit.transitioning=true;
+      const home=this.liveGraph(),owner=a.agentNetworkStatus?.context?.fingerprint,neighbors=liveVisitPeers(home,owner),index=a.timeline.network.peers.findIndex(p=>p.id===owner);
+      this.fitFrom=v.liveFit??1;this.fitTo=v.fitForPeers(neighbors,this.savedPose.zoom);this.returnFromPose=a.interaction.capturePose();
+      if(index>=0&&v.buffers.focusedId){
+        v.beginTravel(owner);this.trip=new CameraTrip(this.pose(),{focus:[...v.buffers.remote[index].center],scale:1/REMOTE_SCALE},{reduced:immediate||a.motion.matches});
+      }else if(!v.buffers.focusedId){
+        // Reverse an interrupted initial visit without rebuilding the current center.
+        v.buffers.travel=null;v.buffers.revealAfterCancel=true;this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});
+      }else{
+        // An indirectly reported peer may have no known edge home. Do not invent
+        // a camera path through a nonexistent connection; fade through the rebase.
+        v.beginTravel(null);this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||a.motion.matches});
+      }
+      return;
+    }
     if(this.externalGraph&&this.trip&&!this.trip.done){
       this.cancelHop=true;this.visit.selected=this.source;this.source=null;this.showNode();
       this.trip=new CameraTrip(this.pose(),{focus:[0,0,0],scale:1},{reduced:immediate||this.app.motion.matches});return;
@@ -86,6 +105,7 @@ export class ExternalView {
     if(!this.trip)return;
     if(a.motion.matches)this.trip.duration=0;
     const pose=this.trip.tick(delta);a.view.focus=pose.focus;a.view.focusScale=pose.scale;
+    if(a.liveAgentNetwork){const progress=this.trip.duration?Math.min(1,this.trip.elapsed/this.trip.duration):1,blend=progress*progress*(3-2*progress);a.view.travelProgress(blend);a.view.liveFitOverride=this.fitFrom+(this.fitTo-this.fitFrom)*blend;}
     if(this.returning){
       const t=this.trip.duration?Math.min(1,this.trip.elapsed/this.trip.duration):1,b=t*t*(3-2*t),from=this.returnFromPose,to=this.savedPose;
       a.interaction.restorePose({rotation:{x:from.rotation.x+(to.rotation.x-from.rotation.x)*b,y:from.rotation.y+(to.rotation.y-from.rotation.y)*b},zoom:from.zoom+(to.zoom-from.zoom)*b,targetZoom:to.targetZoom});
@@ -94,15 +114,15 @@ export class ExternalView {
     this.trip=null;
     if(this.cancelHop){this.cancelHop=false;this.visit.settled();this.returnHome();return;}
     if(this.returning){this.restore();return;}
-    // Rebase the visited Agent Mind to the origin using the same morphology.
-    a.view.focusBrain(this.visit.selected);
+    // The full geometry was already visible at the end of the camera journey.
+    a.view.focusBrain(this.visit.selected);if(a.liveAgentNetwork)a.view.endTravel();
     a.view.focus=[0,0,0];a.view.focusScale=1;
     if(a.liveAgentNetwork)a.timeline.network.setLivePeers(7,liveVisitPeers(this.visit.graph,this.visit.selected));else{a.timeline.network.configure(7,this.visit.graph.connections(this.visit.selected));a.timeline.network.start();}
     this.externalGraph=true;this.visit.settled();a.interaction.locked=false;
   }
   restore(){
     const a=this.app;Object.assign(a.timeline.network,structuredClone(this.savedNetwork));
-    a.view.focusBrain(null);
+    a.view.focusBrain(null);if(a.liveAgentNetwork)a.view.endTravel();
     a.view.focus=[0,0,0];a.view.focusScale=1;a.view.selectedCanonical=this.savedSelection;a.interaction.restorePose(this.savedPose);a.interaction.locked=false;
     this.root.classList.toggle('memory-mode',this.memoryMode);
     for(const [node,hidden] of this.overlays)node.hidden=hidden;

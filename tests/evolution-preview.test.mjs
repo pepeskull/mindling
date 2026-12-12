@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STAGES, BUDGET, generateStage, Morphology, NetworkSimulation, NETWORK_STATES, PreviewTimeline } from '../src/preview/evolution-model.js';
-import { EvolutionScene } from '../src/preview/evolution-scene.js';
+import { EvolutionScene, networkZoomFit, REMOTE_SCALE } from '../src/preview/evolution-scene.js';
 import { createNeuralSeedState } from '../src/brain/neural-seed-state.js';
 import { SceneInteraction } from '../src/renderer/scene-interaction.js';
 
@@ -103,4 +103,19 @@ test('live network restores animated peer brains while keeping full-detail visit
   view.focusBrain(peers[0].id);b.animate(m,n,2,false);const detail=b.focusedSegments,positions=b.positions.slice(0,BUDGET.neurons*3);assert.ok(detail>BUDGET.remoteSegments);assert.equal(b.radii.slice(0,BUDGET.neurons).filter(r=>r>0).length,240);assert.notDeepEqual(positions,homePositions);assert.ok(b.pulseCount>0);assert.ok(b.segmentCount*6<=b.lines.length);
   b.segmentCount=homeSegments;b.animate(m,n,3,false);assert.equal(b.focusedSegments,detail);assert.deepEqual(b.positions.slice(0,BUDGET.neurons*3),positions);
   view.focusBrain(peers[1].id);b.animate(m,n,4,false);assert.notDeepEqual(b.positions.slice(0,BUDGET.neurons*3),positions);view.focusBrain(null);b.animate(m,n,5,false);assert.deepEqual(b.positions.slice(0,BUDGET.neurons*3),homePositions);
+});
+
+test('connected overview retains automatic framing but reaches identical maximum manual zoom',()=>{
+ for(const fit of [.28,.5,.75,1]){assert.equal(networkZoomFit(fit,1),fit);assert.equal(networkZoomFit(fit,1.48),1);assert.ok(networkZoomFit(fit,1.24)>=fit);}
+});
+test('prepared satellite detail and rebased full brain share all 240 positions and the exact fiber geometry',()=>{
+ const view=new EvolutionScene(),b=view.buffers,m=view.morph,n=new NetworkSimulation();m.select(7,true);b.rebuild(m);view.centralSegments=b.segmentCount;
+ const id='a'.repeat(96),owner='b'.repeat(96);n.setLivePeers(7,[{id,stage:7,lifeState:'ALIVE',expiresAt:20000}],10000);view.prepareHome(owner);view.beginTravel(id);view.travelProgress(1);
+ b.animate(m,n,2,true);const target=b.travel.detail,center=b.remote[0].center,offset=BUDGET.neurons*3;
+ assert.equal(b.segmentCount,target.lines.length/6);for(let i=0;i<target.positions.length;i++)assert.ok(Math.abs(b.positions[offset+i]-center[i%3]-target.positions[i]*REMOTE_SCALE)<1e-6);
+ for(let i=0;i<target.lines.length;i++)assert.ok(Math.abs(b.lines[i]-center[i%3]-target.lines[i]*REMOTE_SCALE)<1e-6);
+ view.focusBrain(id);view.endTravel();n.setLivePeers(7,[{id:owner,stage:7,lifeState:'ALIVE',expiresAt:20000}],10000);b.animate(m,n,2,true);
+ assert.equal(b.focusedDetail,target);assert.deepEqual(b.positions.slice(0,240*3),target.positions);
+ view.beginTravel(owner);view.travelProgress(1);b.animate(m,n,3,true);const home=b.travel.detail;assert.equal(home,b.homeDetail);assert.equal(b.segmentCount,home.lines.length/6);
+ view.focusBrain(null);view.endTravel();assert.deepEqual(b.positions.slice(0,240*3),home.positions);
 });
