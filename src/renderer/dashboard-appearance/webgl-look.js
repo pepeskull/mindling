@@ -191,18 +191,20 @@ export class WebGLLook {
 
   applyEvolution(mode,look,selected,renderer){
     const view=this.evolution,{glow,stageEdges}=this;
-    glow.material.uniforms.haloBrightness.value=look.glow;
+    // The target's full center halo settles gradually instead of popping at rebase.
+    const travel=view.buffers.travel,reveal=view.buffers.peerReveal??1;
+    glow.material.uniforms.haloBrightness.value=look.glow*(travel?1-travel.progress:Math.min(1,reveal*2));
     glow.material.uniforms.zoom.value=this.root.scale.x;
     glow.material.uniforms.density.value=view.height*renderer.getPixelRatio();
     glow.material.uniforms.haloRadius.value=look.radius;
     glow.geometry.attributes.position.needsUpdate=true;
     glow.geometry.attributes.radius.needsUpdate=true;
-    stageEdges.visible=mode==='synapses'||mode==='xray';
+    stageEdges.visible=!view.buffers.travel&&(mode==='synapses'||mode==='xray');
     const focused=view.liveNetworkMode&&view.buffers.focusedId&&view.buffers.focusedMorph,shape=focused||view.morph;
     const count=shape.target.edges.length*BUDGET.curveSteps;
     const segments=focused?view.buffers.focusedSegments:view.centralSegments;
     stageEdges.geometry.setDrawRange(Math.max(0,segments-count)*2,count*2);
-    stageEdges.geometry.attributes.position.needsUpdate=true;
+    if(stageEdges.visible){const attr=stageEdges.geometry.attributes.position;attr.clearUpdateRanges?.();attr.addUpdateRange?.(Math.max(0,segments-count)*6,count*6);attr.needsUpdate=true;}
     stageEdges.material.opacity=mode==='synapses'?.42:.22;
     view.fibers.material.opacity=look.detail*.44;
     // The isolated fixture has no remote brains. Skip the reserved empty slots.
@@ -217,14 +219,15 @@ export class WebGLLook {
         wire.instanceMatrix.needsUpdate=true;
       }
     }
-    view.soma.instanceColor.array.fill(1);
-    view.soma.instanceColor.needsUpdate=true;
+    // Do not upload empty reserved peer slots every frame.
+    const colors=view.soma.instanceColor;colors.array.fill(1,0,view.soma.count*3);colors.clearUpdateRanges?.();colors.addUpdateRange?.(0,view.soma.count*3);colors.needsUpdate=true;
     if(focused){if(this.pickedEdge)this.pickedEdge.visible=false;return;}
     view.canonicalCores.geometry.attributes.color.array.fill(1);
     view.canonicalCores.geometry.attributes.color.needsUpdate=true;
     const material=view.canonicalFibers.material;
     if(!material.vertexColors){material.vertexColors=true;material.needsUpdate=true;}
-    material.opacity=mode==='synapses'?.90:Math.max(.27,look.fibers);
+    material.opacity=(mode==='synapses'?.90:Math.max(.27,look.fibers))*(view.buffers.centerReveal??1);
+    view.canonicalCores.material.opacity=look.core*(view.buffers.centerReveal??1);
     view.canonicalNetwork.synapses.forEach((edge,index)=>{
       const picked=selected?.type==='synapse'&&selected.id===edge.id;
       const strength=Number.isFinite(edge.strength)?Math.min(1,Math.max(0,edge.strength)):null;

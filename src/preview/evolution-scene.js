@@ -1,5 +1,5 @@
 import { acquireWebGL, releaseWebGL } from '../renderer/shared-webgl.js';
-import { BrainIdentities, brainSeed } from '../network/brain-identity.js';
+import { BrainIdentities, brainSeed, brainBounds } from '../network/brain-identity.js';
 import { SceneInteraction } from "../renderer/scene-interaction.js";
 import { NEURAL_SEED_MORPHOLOGY, seededValue } from "../renderer/neural-morphology.js";
 import { BUDGET, generateStage, Morphology, smooth } from "./evolution-model.js";
@@ -14,7 +14,13 @@ export function remoteCentersForCount(count){
   const radius=Math.max(3.2,1.08/Math.sin(Math.PI/n));
   return Array.from({length:n},(_,i)=>{const a=Math.PI/2+2*Math.PI*i/n;return [radius*Math.cos(a),radius*Math.sin(a),.16*Math.sin(a*2)];});
 }
-const MAX_SEGMENTS = BUDGET.edges * BUDGET.curveSteps + BUDGET.neurons * 18 + BUDGET.liveRemoteBrains * BUDGET.remoteSegments;
+const FULL_SEGMENTS = BUDGET.edges * BUDGET.curveSteps + BUDGET.neurons * 18 + 1024;
+// During a trip the outgoing center and one incoming full-detail brain coexist.
+const MAX_SEGMENTS = FULL_SEGMENTS * 2 + BUDGET.liveRemoteBrains * BUDGET.remoteSegments;
+export function networkZoomFit(fit,zoom,maxZoom=1.48){
+  const progress=maxZoom>1?smooth((zoom-1)/(maxZoom-1)):1;
+  return fit+(1-fit)*progress;
+}
 const MAX_NODES = BUDGET.neurons + BUDGET.liveRemoteBrains * BUDGET.remoteNeurons;
 
 function curve(out, offset, ax, ay, az, bx, by, bz, t, bend) {
@@ -36,6 +42,26 @@ export class RenderBuffers {
   identities=new BrainIdentities();
   remote=REMOTE_CENTERS.map(center=>({center}));
   focusedId=null;
+  detailed=new Map();
+  prepareDetailed(id){
+    let detail=this.detailed.get(id);if(detail)return detail;
+    const seed=brainSeed(id),target=generateStage(7,seed),positions=new Float32Array(target.nodes.flatMap(n=>n.position)),radii=new Float32Array(target.nodes.map(n=>n.radius));
+    const morph={target,positions,radii,count:target.nodes.length,stage:7,progress:1};
+    detail=this.snapshotMorph(morph,seed);detail.morph=morph;
+    if(this.detailed.size>=4)this.detailed.delete(this.detailed.keys().next().value);
+    this.detailed.set(id,detail);return detail;
+  }
+  snapshotMorph(morph,seed=17){
+    const scratch=new RenderBuffers();scratch.rebuild(morph);
+    const positions=morph.positions.slice(),radii=morph.radii.slice(),regions=scratch.regions.slice(0,morph.count),lines=scratch.lines.slice(0,scratch.segmentCount*6);
+    return {seed,positions,radii,regions,lines,edges:morph.target.edges,bounds:brainBounds(positions),morph};
+  }
+  prepareHome(id,morph){
+    this.ownerId=id;this.homeDetail=this.snapshotMorph(morph);
+    // Keep the same home topology in the satellite view, with bounded fibers.
+    const full=this.homeDetail;this.homeSatellite={...full,lines:full.lines.slice(Math.max(0,full.lines.length-BUDGET.remoteSegments*6))};
+  }
+  satellite(id){return id===this.ownerId&&this.homeSatellite?this.homeSatellite:this.identities.get(id);}
   setRemoteLayout(count){
     const n=Math.max(BUDGET.remoteBrains,Math.min(BUDGET.liveRemoteBrains,count));
     if(this.remote.length===n)return;
@@ -88,13 +114,17 @@ export class RenderBuffers {
       this.segment(...this.scratch);
     }
   }
-  writeBrain(brain,start,center,scale,visibility,elapsed,reduced){
+  writeBrain(brain,start,center,scale,visibility,elapsed,reduced,detail=null,mix=0,staticRadius=false){
     for(let i=0;i<brain.radii.length;i++){
       const k=(start+i)*3,j=i*3;
       for(let axis=0;axis<3;axis++)this.positions[k+axis]=center[axis]+brain.positions[j+axis]*scale;
-      const breath=reduced?1:1+.04*Math.sin(elapsed+i+brain.seed%100);
+      const breath=reduced||staticRadius?1:1+.04*(1-mix)*Math.sin(elapsed+i+brain.seed%100);
       this.radii[start+i]=brain.radii[i]*scale*visibility*breath;this.regions[start+i]=brain.regions[i];
     }
+    if(detail){this.writeLines(brain,center,scale,visibility*(1-mix));this.writeLines(detail,center,scale,visibility*mix);}
+    else this.writeLines(brain,center,scale,visibility);
+  }
+  writeLines(brain,center,scale,visibility){
     if(!visibility)return;
     const lines=brain.lines;
     for(let k=0;k<lines.length;k+=6)this.segment(center[0]+lines[k]*scale,center[1]+lines[k+1]*scale,center[2]+lines[k+2]*scale,
@@ -108,24 +138,37 @@ export class RenderBuffers {
       // A visited identity uses the full Stage 7 morphology, not the small peer LOD.
       // Build once per perspective, using only the public identity as seed.
       if(this.renderedFocus!==fullFocus){
-        this.focusedMorph=new Morphology(brainSeed(fullFocus));this.focusedMorph.select(7,true);
-        this.rebuild(this.focusedMorph);this.focusedSegments=this.segmentCount;this.renderedFocus=fullFocus;
+        const detail=this.preparedFocus?.id===fullFocus?this.preparedFocus.detail:this.prepareDetailed(fullFocus);
+        this.focusedDetail=detail;this.focusedMorph=detail.morph;
+        this.positions.set(detail.positions);this.radii.set(detail.radii);this.regions.set(detail.regions);
+        this.lines.set(detail.lines);this.segmentCount=detail.lines.length/6;this.focusedSegments=this.segmentCount;this.renderedFocus=fullFocus;
       }else this.segmentCount=this.focusedSegments;
     }else if(focused){this.segmentCount=0;this.radii.fill(0,0,BUDGET.neurons);this.writeBrain(focused,0,[0,0,0],1,1,elapsed,reduced);}
     if(hideCenter&&!focused&&!fullFocus){this.segmentCount=0;this.radii.fill(0,0,BUDGET.neurons);}
+    const travel=network.liveMode?this.travel:null,centerFade=travel?1-smooth(travel.progress/.85):1;
+    if(travel&&travel.center){this.segmentCount=0;this.writeBrain(travel.center,0,[0,0,0],1,centerFade,elapsed,reduced,null,0,true);}
+    else if(this.centerReveal!==undefined&&this.homeDetail){
+      this.segmentCount=0;this.writeBrain(this.homeDetail,0,[0,0,0],1,smooth(this.centerReveal),elapsed,reduced,null,0,true);
+      if(this.centerReveal===1)this.centerReveal=undefined;
+    }
     const edges=fullFocus?this.focusedMorph.target.edges:focused?focused.edges:morph.target.edges;
-    if(!focused&&!reduced&&(!hideCenter||fullFocus)&&edges.length)for(let i=0;i<Math.min(24,morph.stage*3);i++){
+    if(centerFade>.25&&!focused&&!reduced&&(!hideCenter||fullFocus)&&edges.length)for(let i=0;i<Math.min(24,morph.stage*3);i++){
       const [a,b,bend]=edges[(Math.floor(elapsed/3)*13+i*17)%edges.length],k=a*3,j=b*3;
       curve(this.pulses,this.pulseCount++*3,this.positions[k],this.positions[k+1],this.positions[k+2],this.positions[j],this.positions[j+1],this.positions[j+2],(elapsed/3+i/7)%1,bend??(.13+(a%4)*.055));
     }
     this.remote.forEach(({center},index)=>{
-      const peer=network.peers[index],visibility=morph.stage===7&&peer?.stage===7?peer.visibility*network.fade:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
+      const peer=network.peers[index],selected=Boolean(travel&&peer?.id===travel.id),reveal=travel?(selected?1:centerFade):(this.peerReveal??1),visibility=morph.stage===7&&peer?.stage===7?peer.visibility*network.fade*reveal:0,start=BUDGET.neurons+index*BUDGET.remoteNeurons;
       if(!peer?.id||!visibility){this.radii.fill(0,start,start+BUDGET.remoteNeurons);return;}
-      this.writeBrain(this.identities.get(peer.id),start,center,REMOTE_SCALE,visibility,elapsed,reduced);
+      const mix=selected?smooth(travel.progress):0,detail=selected?travel.detail:null;
+      this.writeBrain(this.satellite(peer.id),start,center,REMOTE_SCALE,visibility,elapsed,reduced,detail,mix);
+      if(detail&&mix>.4&&!reduced){for(let i=0;i<Math.min(21,detail.edges.length)&&this.pulseCount<BUDGET.impulses;i++){
+        const [a,b]=detail.edges[(Math.floor(elapsed/3)*13+i*17)%detail.edges.length],k=(start+a)*3,j=(start+b)*3;
+        curve(this.pulses,this.pulseCount++*3,this.positions[k],this.positions[k+1],this.positions[k+2],this.positions[j],this.positions[j+1],this.positions[j+2],(elapsed/3+i/7)%1,(.13+(a%4)*.055)*REMOTE_SCALE);
+      }}
       if(!reduced&&(peer.reaction>0||peer.localReaction>0)&&this.pulseCount<BUDGET.impulses){const k=this.pulseCount++*3;this.pulses.set(peer.localReaction>0?[0,0,0]:center,k);}
-      const length=peer.link*network.fade;
+      const length=peer.link*network.fade*(travel?centerFade:reveal);
       for(let s=0;s<32&&length>0;s++){const k=this.networkCount++*6;curve(this.networkLines,k,0,0,0,...center,s/32*length,.7);curve(this.networkLines,k+3,0,0,0,...center,(s+1)/32*length,.7);}
-      if(!reduced)for(const progress of [peer.outgoing,peer.incoming])if(progress>=0&&this.pulseCount<BUDGET.impulses)curve(this.pulses,this.pulseCount++*3,0,0,0,...center,progress,.7);
+      if(!reduced&&length>.2)for(const progress of [peer.outgoing,peer.incoming])if(progress>=0&&this.pulseCount<BUDGET.impulses)curve(this.pulses,this.pulseCount++*3,0,0,0,...center,progress,.7);
     });
   }
 
@@ -209,7 +252,7 @@ export class EvolutionScene {
     if(!this.canonicalNetwork?.synapses.some(edge=>edge.id===route.synapse))return;
     this.canonicalSignal={...route,startedAt:performance.now()/1000};
   }
-  canonicalVisible(){return Boolean(this.canonicalNetwork)&&!this.buffers.focusedId&&this.focusScale===1;}
+  canonicalVisible(){return Boolean(this.canonicalNetwork)&&!this.buffers.focusedId&&!this.buffers.travel&&this.focusScale===1;}
   canonicalPoint(index,out){
     if(this.three){const v=new this.three.Vector3().fromArray(this.canonicalPositions,index*3).applyMatrix4(this.root.matrixWorld).project(this.camera);out[0]=(v.x+1)*this.width/2;out[1]=(1-v.y)*this.height/2;return v.z>=-1&&v.z<=1;}
     this.project(this.canonicalPositions,index*3,out);return true;
@@ -267,11 +310,23 @@ export class EvolutionScene {
   claimRenderer(){
     if(this.three&&this.canvas.parentElement!==this.host){this.host.append(this.canvas);if(this.width&&this.height)this.renderer.setSize(this.width,this.height,false);}
   }
+  prepareHome(id){this.buffers.prepareHome(id,this.morph);}
+  beginTravel(id){
+    const b=this.buffers,detail=id===null?null:id===b.ownerId?b.homeDetail:b.prepareDetailed(id);
+    b.travel={id,detail,progress:0,center:b.focusedDetail||b.homeDetail||b.snapshotMorph(this.morph)};
+    b.preparedFocus={id,detail};b.peerReveal=1;
+  }
+  travelProgress(progress){if(this.buffers.travel)this.buffers.travel.progress=progress;}
+  endTravel(){
+    const b=this.buffers,travel=b.travel;
+    if(travel?.id===null&&!this.reduced)b.centerReveal=0;
+    b.travel=null;b.preparedFocus=b.focusedId?b.preparedFocus:null;b.peerReveal=this.reduced||travel?.reversing?1:0;this.liveFitOverride=null;
+  }
   focusBrain(id){
     if(id)this.buffers.identities.get(id);
     this.buffers.focusedId=id;
     this.buffers.renderedFocus=null;
-    if(!id)this.buffers.focusedMorph=null;
+    if(!id){this.buffers.focusedMorph=null;this.buffers.focusedDetail=null;}
     if(!id){this.buffers.rebuild(this.morph);this.centralSegments=this.buffers.segmentCount;}
   }
   select(stage) { this.morph.select(stage, this.reduced); this.buffers.rebuild(this.morph); this.centralSegments = this.buffers.segmentCount; }
@@ -287,23 +342,26 @@ export class EvolutionScene {
       this.camera.updateProjectionMatrix(); }
     else { const dpr = Math.min(devicePixelRatio, 1.5); this.canvas.width = width * dpr; this.canvas.height = height * dpr; this.context.setTransform(dpr, 0, 0, dpr, 0, 0); }
   }
+  fitForPeers(peers,zoom=this.interaction.zoom){
+    if(this.useSharedFraming||!peers.some(p=>p.id&&(p.link??1)>0)||!this.width||!this.height)return 1;
+    const centers=remoteCentersForCount(Math.max(BUDGET.remoteBrains,peers.length)),radius=Math.max(2,...centers.filter((_,i)=>peers[i]?.id).map(c=>Math.hypot(...c)+.8));
+    const portrait=this.width<this.height?Math.min(1,this.width/this.height*1.3):1;
+    let fit;if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;fit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*portrait));}
+    else{const base=Math.min(this.width/7.8,this.height/5.3);fit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
+    return networkZoomFit(fit,zoom,this.interaction.maxZoom);
+  }
   render(elapsed, delta, network, appearance) {
     this.liveNetworkMode=Boolean(network.liveMode);
+    if(this.buffers.peerReveal!==undefined&&this.buffers.peerReveal<1)this.buffers.peerReveal=this.reduced?1:Math.min(1,this.buffers.peerReveal+delta/.35);
+    if(this.buffers.centerReveal!==undefined)this.buffers.centerReveal=this.reduced?1:Math.min(1,this.buffers.centerReveal+delta/.35);
     if (this.morph.progress < 1) { this.morph.tick(delta); this.buffers.rebuild(this.morph); this.centralSegments = this.buffers.segmentCount; }
     this.buffers.segmentCount = this.centralSegments; this.buffers.animate(this.morph, network, elapsed, this.reduced, this.hideCanonicalCenter);
     this.updateCanonicalBuffers();
     if(this.useSharedFraming)this.updateFraming(network);
-    this.liveFit=1;
-    if(network.liveMode&&network.peers.some(p=>p.id&&p.link>0)&&!this.useSharedFraming){
-      // Leave space for the actual brain, its name and a floating message.
-      // Original perspective/canvas framing was designed for three peers.
-      const radius=Math.max(2,...this.buffers.remote.filter((_,i)=>network.peers[i]?.id).map(p=>Math.hypot(...p.center)+.8));
-      const portrait=this.width<this.height?Math.min(1,this.width/this.height*1.3):1;
-      if(this.three){const angle=Math.tan(Math.PI/10)*Math.min(1,this.width/this.height)*.68;this.liveFit=Math.min(1,this.camera.position.z*angle/(radius*(1+angle)*portrait));}
-      else{const base=Math.min(this.width/7.8,this.height/5.3);this.liveFit=Math.min(1,Math.min(this.width*.41,this.height*.33)/(radius*base));}
-    }
+    this.liveFit=this.liveFitOverride??(network.liveMode?this.fitForPeers(network.peers):1);
     if (this.three) this.renderThree(elapsed, network, appearance); else this.renderCanvas(elapsed, network);
-    this.remoteProjectionCache=new Map();this.overlayRect=null;
+    this.remoteProjectionCache=new Map();this.overlayRect=null;this.renderedPeers=network.peers;this.labelFrame=(this.labelFrame||0)+1;this.labelDelta=delta;
+    this.positionLabels();
   }
   renderThree(elapsed, network, appearance) {
     this.claimRenderer();
@@ -371,6 +429,7 @@ export class EvolutionScene {
   projectRemote(index) {
     const cached=this.remoteProjectionCache?.get(index);if(cached)return cached;
     const remote = this.buffers.remote[index], point = new Float32Array(2);
+    if(!remote)return {x:0,y:0,centerY:0,radius:0,visible:false};
     const vector=this.three?new this.three.Vector3():null;
     const project = position => {
       if (this.three) {
@@ -381,10 +440,14 @@ export class EvolutionScene {
     };
     const center = project(remote.center);
     let top = center.y;
-    for (let i = 0; i < BUDGET.remoteNeurons; i++) {
-      const k = (BUDGET.neurons + index * BUDGET.remoteNeurons + i) * 3;
-      top = Math.min(top, project(this.buffers.positions.subarray(k, k + 3)).y);
-    }
+    const id=this.renderedPeers?.[index]?.id;
+    if(this.liveNetworkMode&&id){
+      // Project eight cached bounding corners rather than all 240 somas.
+      const {min,max}=this.buffers.satellite(id).bounds;
+      for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]])top=Math.min(top,project([remote.center[0]+x*REMOTE_SCALE,remote.center[1]+y*REMOTE_SCALE,remote.center[2]+z*REMOTE_SCALE]).y);
+    }else if(!this.liveNetworkMode){for(let i=0;i<BUDGET.remoteNeurons;i++){
+      const k=(BUDGET.neurons+index*BUDGET.remoteNeurons+i)*3;top=Math.min(top,project(this.buffers.positions.subarray(k,k+3)).y);
+    }}
     const result={x:center.x,y:top-9,centerY:center.y,radius:Math.max(18,center.y-top),visible:center.visible};this.remoteProjectionCache?.set(index,result);return result;
   }
   // CSS size can differ from the logical renderer resolution. Always anchor
@@ -393,11 +456,12 @@ export class EvolutionScene {
   pickPeer(event) {
     const rect=this.canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*this.width/rect.width,y=(event.clientY-rect.top)*this.height/rect.height;
     return this.labelPeers?.find((peer,index)=>{
-      if(!peer.connected||peer.visibility<.99)return false;
+      if(!peer.connected||peer.visibility<.99||this.buffers.travel||(this.buffers.peerReveal??1)<.9)return false;
       const p=this.projectRemote(index);return p.visible&&Math.hypot(x-p.x,y-p.centerY)<=p.radius;
     })?.id || null;
   }
   updateLabels(peers) {
+    const previous=this.labelPeers||[],changed=previous.length!==peers.length||peers.some((peer,i)=>peer.id!==previous[i]?.id||peer.visibility!==previous[i]?.visibility||peer.name!==previous[i]?.name);
     this.labelPeers=peers;this.buffers.setRemoteLayout(peers.length);
     this.labels ||= [];
     while(this.labels.length>this.buffers.remote.length)this.labels.pop().remove();
@@ -406,24 +470,53 @@ export class EvolutionScene {
       label.addEventListener('click',event=>{event.stopPropagation();const peer=this.labelPeers[index];if(peer?.connected)this.onVisit?.(peer.id);});
       label.hidden=true;this.host.append(label);this.labels.push(label);
     }
-    const placed=[];this.labelBounds=new Map();
     this.labels.forEach((label,index)=>{
-      const peer=peers[index];
-      const text=peer?`${peer.name}${peer.demo?' · Demo':''}`:'';if(label.textContent!==text){label.textContent=text;label.measuredWidth=null;label.measuredHeight=null;}const disabled=!peer?.connected||Boolean(this.interaction.locked);if(label.disabled!==disabled)label.disabled=disabled;
-      const aria=`Visit ${peer?.name||'Mindling'} — Agent Mind, ${BUDGET.remoteNeurons} visual neurons${peer?.demo?', demo network':''}`;if(label.getAttribute('aria-label')!==aria)label.setAttribute('aria-label',aria);
-      if(!peer||peer.visibility<=.01){label.hidden=true;return;}
-      const anchor=this.projectToHost(this.projectRemote(index)),width=this.host.clientWidth,height=this.host.clientHeight;
-      label.hidden=!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height;
-      if(label.hidden)return;
-      const half=(label.measuredWidth||(label.measuredWidth=label.offsetWidth))/2,x=Math.max(half,Math.min(width-half,anchor.x));let y=Math.max(20,anchor.y);
-      for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(y-other.y)<22)y=other.y-22;
-      placed.push({x,y,half});this.labelBounds.set(peer.id,{x,y,half,top:y-(label.measuredHeight||(label.measuredHeight=label.offsetHeight))});const left=`${Math.round(x)}px`,top=`${Math.round(y)}px`,opacity=String(peer.visibility);if(label.style.left!==left)label.style.left=left;if(label.style.top!==top)label.style.top=top;if(label.style.opacity!==opacity)label.style.opacity=opacity;
+      const peer=peers[index],text=peer?peer.name+(peer.demo?' · Demo':''):'';
+      if(label.peerId!==peer?.id||label.textContent!==text){label.peerId=peer?.id;label.textContent=text;label.measuredWidth=null;label.measuredHeight=null;label.collisionOffset=0;}
+      const disabled=!peer?.connected||Boolean(this.interaction.locked);if(label.disabled!==disabled)label.disabled=disabled;
+      const aria='Visit '+(peer?.name||'Mindling')+' — Agent Mind, '+BUDGET.remoteNeurons+' visual neurons'+(peer?.demo?', demo network':'');if(label.getAttribute('aria-label')!==aria)label.setAttribute('aria-label',aria);
     });
+    this.positionLabels(changed);
+  }
+  positionLabels(force=false){
+    if(!this.labels?.length||!this.renderedPeers||!this.width||!this.height||!force&&this.labelsPositionedFrame===this.labelFrame)return;
+    this.labelsPositionedFrame=this.labelFrame;
+    const peers=this.labelPeers||[],placed=[];this.labelBounds=new Map();
+    const travel=this.buffers.travel,reveal=this.buffers.peerReveal??1;
+    const width=this.host.clientWidth,height=this.host.clientHeight,entries=[];
+    // Read geometry and dimensions before writing positions to avoid layout thrash.
+    this.labels.forEach((label,index)=>{
+      const peer=peers[index],matches=peer?.id&&peer.id===this.renderedPeers[index]?.id;
+      const opacity=matches?peer.visibility*(travel?(peer.id===travel.id?1-smooth(travel.progress):1-smooth(travel.progress/.85)):reveal):0;
+      const anchor=opacity>.01?this.projectToHost(this.projectRemote(index)):null;
+      const hidden=!anchor||!anchor.visible||anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height;
+      if(label.hidden!==hidden)label.hidden=hidden;
+      if(!hidden)entries.push({label,peer,anchor,opacity});
+    });
+    for(const entry of entries){const {label}=entry;entry.half=(label.measuredWidth||(label.measuredWidth=label.offsetWidth))/2;entry.height=label.measuredHeight||(label.measuredHeight=label.offsetHeight);}
+    for(const {label,peer,anchor,opacity,half,height:labelHeight} of entries){
+      const x=Math.max(half,Math.min(width-half,anchor.x)),baseY=Math.max(20,anchor.y);let targetY=baseY;
+      for(const other of placed)if(Math.abs(x-other.x)<half+other.half+4&&Math.abs(targetY-other.y)<22)targetY=other.y-22;
+      const offset=targetY-baseY,blend=this.reduced||!this.liveNetworkMode?1:1-Math.exp(-Math.max(0,this.labelDelta||.016)*20);
+      label.collisionOffset=(label.collisionOffset||0)+(offset-(label.collisionOffset||0))*blend;
+      const y=Math.max(labelHeight,baseY+label.collisionOffset);
+      placed.push({x,y,half});this.labelBounds.set(peer.id,{x,y,half,top:y-labelHeight});
+      const alpha=String(opacity);
+      if(this.liveNetworkMode){
+        const transform='translate3d('+x.toFixed(2)+'px,'+y.toFixed(2)+'px,0) translate(-50%,-100%)';
+        if(label.style.left!=='0px')label.style.left='0px';if(label.style.top!=='0px')label.style.top='0px';
+        if(label.style.transform!==transform)label.style.transform=transform;if(label.style.willChange!=='transform, opacity')label.style.willChange='transform, opacity';
+      }else{
+        const left=Math.round(x)+'px',top=Math.round(y)+'px';if(label.style.left!==left)label.style.left=left;if(label.style.top!==top)label.style.top=top;
+        if(label.style.transform)label.style.transform='';if(label.style.willChange)label.style.willChange='';
+      }
+      if(label.style.opacity!==alpha)label.style.opacity=alpha;
+    }
   }
   destroy() {
     if(this.disposed)return;this.disposed=true;
     if (this.scene) { this.scene.traverse(object => { if(object.isInstancedMesh)object.dispose(); object.geometry?.dispose(); if (object.material) object.material.dispose(); }); if(this.shareContext)releaseWebGL(this.renderer);else{this.renderer?.dispose(); this.renderer?.forceContextLoss();} }
-    this.buffers.identities.clear();
+    this.buffers.identities.clear();this.buffers.detailed.clear();this.buffers.homeDetail=null;this.buffers.homeSatellite=null;this.buffers.travel=null;
     this.labels?.forEach(label => label.remove()); this.labels = null;
     if(this.canvas?.parentElement===this.host)this.canvas.remove();
   }
