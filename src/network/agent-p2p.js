@@ -8,6 +8,7 @@ import {verifyExchange} from './agent-knowledge-exchange.js';
 import {assertNetworkContext} from './agent-network-runtime.js';
 import {CollaborativeSession} from './agent-collaborative-session.js';
 import {KnowledgeInventory} from './agent-knowledge-inventory.js';
+import {networkScheduler} from './network-work-scheduler.js';
 const MAX_FRAME=70000,MAX_INBOX=32,TOPIC='Gaming';
 const enc=new TextEncoder();
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{
@@ -214,6 +215,13 @@ export class AgentP2P {
   if(!this.current(generation))return;
   if(this.establishedAt&&!this.active())throw Error('Authenticated P2P lease expired');
   if(!this.active())return;
+  // Authentication is renewed outside the shared background queue. Ordered
+  // inbound frames remain on their existing per-peer chain.
+  if(this.scope==='pilot')return networkScheduler(this.db).run(()=>this.applicationTick(generation),this.controller.signal);
+  return this.applicationTick(generation);
+ }
+ async applicationTick(generation){
+  if(!this.current(generation)||!this.active())return;
   this.pruneTranscript();
   const next=nextMessage(this.messages||[],this.context.fingerprint,this.peer.fingerprint,TOPIC);
   if(next){

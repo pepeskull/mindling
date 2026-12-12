@@ -6,11 +6,18 @@ import { energyAt, migrateLocalEnergy } from '../economy/energy.js';
 import { advanceGameplay, migrateGameplay, dashboardLife } from '../app/gameplay-state.js';
 import { loadResearchPermissions, saveResearchPermissions, assertResearchGrant } from '../autonomous/research-permissions.js';
 import { lifecycleLock, localTimelineEvent, timelineHeadId } from '../identity/qdna-lifecycle.js';
-import { memoryHeadId, memorySnapshot, createMemorySeal, verifyMemoryLedger } from '../identity/qdna-memory-seal.js';
+import { memoryHeadId, memorySnapshot, createMemorySeal, verifyMemoryLedger, createMemoryLedgerVerifier } from '../identity/qdna-memory-seal.js';
 import { planMemorySeals } from '../identity/qdna-memory-plan.js';
 import { developmentHeadId, observeDevelopment, prepareDevelopmentSeal } from '../identity/qdna-development-seal.js';
 import { planDevelopment } from '../identity/qdna-development-plan.js';
 
+// Per-database exact-seal cache; every ledger head, link and signature of a new
+// or modified record is still checked before a commit.
+const transactionLedgerVerifiers=new WeakMap();
+function transactionLedger(db,ledger,certificate){let verify=transactionLedgerVerifiers.get(db);if(!verify){verify=createMemoryLedgerVerifier();transactionLedgerVerifiers.set(db,verify);}return verify(ledger,certificate);}
+const databaseMetrics=new WeakMap();
+function dbMetrics(db){let m=databaseMetrics.get(db);if(!m){m={commits:0,networkCommits:0,failed:0,mirrorWrites:0,mirrorWritesAvoided:0,totalMs:0,maxMs:0};databaseMetrics.set(db,m);}return m;}
+export const databasePerformance=db=>({...dbMetrics(db)});
 const DB_NAME = "mindling-db";
 const DB_VERSION = 7;
 const STORES = ["meta","mindling","identity","neurons","synapses","memories","knowledge","pathways","activities","events","settings","entitlements","life","energyJournal","memorials","gameplay","qdnaIdentity","qdnaEvents","qdnaMemorySeals","qdnaDevelopmentSeals"];
@@ -82,7 +89,10 @@ export class MindlingDatabase {
   async getAll(store) { return this.#request(store, "readonly", target => target.getAll()); }
   async put(store, value) { return this.#request(store, "readwrite", target => target.put(value)); }
   async changeGameplay(reducer, options) {
-    return lifecycleLock(() => this.#changeGameplay(reducer, options));
+    const start=performance.now(),metrics=dbMetrics(this);
+    try{const result=await lifecycleLock(() => this.#changeGameplay(reducer, options));metrics.commits++;if(options?.networkContext)metrics.networkCommits++;return result;}
+    catch(e){metrics.failed++;throw e;}
+    finally{const ms=performance.now()-start;metrics.totalMs+=ms;metrics.maxMs=Math.max(metrics.maxMs,ms);}
   }
   async #changeGameplay(reducer, { identity = null, journal = null, researchGrant=null, qdna = null, requireExchangeSeal = null, networkContext = null } = {}) {
     if (!this.#db) throw Error('Database is not open');
@@ -145,7 +155,16 @@ export class MindlingDatabase {
               const m = next.mind;
               tx.objectStore('mindling').put({ ...dashboardStateRecord(m), id: 'primary' });
               tx.objectStore('life').put(dashboardLife(next));
-              for (const [name, values] of [['neurons', m.nodes], ['synapses', m.synapses], ['memories', m.memories]]) for (const value of values) tx.objectStore(name).put(value);
+              for(const [name,values] of [['neurons',m.nodes],['synapses',m.synapses],['memories',m.memories]]){
+                // Compare against the actual stored mirror, not a possibly stale UI snapshot.
+                // Missing or changed records are always written in the same transaction.
+                const prior=networkContext?new Map(data[name].map(value=>[value.id,value])):null;
+                for(const value of values){
+                  const savedValue=prior?.get(value.id);
+                  if(savedValue&&JSON.stringify(savedValue)===JSON.stringify(value)){dbMetrics(this).mirrorWritesAvoided++;continue;}
+                  tx.objectStore(name).put(value);dbMetrics(this).mirrorWrites++;
+                }
+              }
               if (m.life.lifeState === 'DECEASED') archive(m);
             }
             if (identity) {
@@ -210,7 +229,7 @@ export class MindlingDatabase {
                   try{development=await prepareDevelopmentSeal({identity:signer,record,head:developmentHead,seals:developmentRead.result,before,after,gameplayRevision:next.revision,assertAuthorized:authorized});}catch{development=null;}
                 }
                 if(!plan.length)return;
-                const ledger = await verifyMemoryLedger({ head, seals: read.result }, record.certificate);
+                const ledger = await (networkContext?transactionLedger(this,{head,seals:read.result},record.certificate):verifyMemoryLedger({head,seals:read.result},record.certificate));
                 let previous = ledger.hash, sequence = ledger.count;
                 const prepared = [];
                 for (const item of plan) {
