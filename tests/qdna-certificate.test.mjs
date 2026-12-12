@@ -77,3 +77,10 @@ test('malformed, oversized, duplicate-key and downgraded certificates fail close
     record.certificate.replace('"ML-DSA-65"', '"none"')
   ]) await assert.rejects(() => verifyQdnaCertificate(text));
 });
+
+test('cached browser certificate verdicts isolate caller mutations and still reject changed signatures',async()=>{
+ const old=globalThis.window;globalThis.window={};
+ try{const first=await verifyQdnaCertificate(record.certificate);first.manifest.keys.postQuantum='changed';const again=await verifyQdnaCertificate(record.certificate);assert(again.valid);assert.notEqual(again.manifest.keys.postQuantum,'changed');
+ const changed=JSON.parse(record.certificate),sig=Buffer.from(changed.signatures.postQuantum,'base64url');sig[0]^=1;changed.signatures.postQuantum=sig.toString('base64url');assert.equal((await verifyQdnaCertificate(JSON.stringify(changed))).valid,false);
+ }finally{if(old===undefined)delete globalThis.window;else globalThis.window=old;}
+});

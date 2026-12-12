@@ -89,7 +89,19 @@ export async function withMigrationPostQuantumKey(envelope,manifest,assertAuthor
   try{if(base64url(ml_dsa65.getPublicKey(secret))!==manifest.keys.postQuantum)throw Error('Post-quantum key mismatch.');await assertAuthorized();return await encrypt(secret);}
   finally{secret.fill(0);}
 }
-export async function signSealedPostQuantum(message, envelope, manifest, assertAuthorized) {
+// The dedicated local signer receives only the encrypted envelope and a non-extractable wrapping key.
+// The caller retains its lifecycle lock and performs authorization before and after the worker job.
+let sealedSigner=null,signMetrics=()=>({workerActive:false,workerSigns:0,localSigns:0,pending:0});
+export function installSealedSigning(signer,metrics){sealedSigner=signer;signMetrics=metrics;}
+export const signingPerformance=()=>signMetrics();
+export async function signSealedPostQuantum(message,envelope,manifest,assertAuthorized){
+  if(!sealedSigner)return signSealedPostQuantumLocal(message,envelope,manifest,assertAuthorized);
+  await assertAuthorized();
+  const signature=await sealedSigner(message,envelope,manifest,assertAuthorized);
+  await assertAuthorized();
+  return signature;
+}
+export async function signSealedPostQuantumLocal(message, envelope, manifest, assertAuthorized) {
   const secretKey = await openPostQuantumKey(envelope, manifest);
   if (!secretKey) throw Error('The saved post-quantum key is unavailable.');
   try {
