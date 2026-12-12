@@ -352,7 +352,22 @@ export class MindlingApp extends EvolutionPreview {
   }
 
   queueNetworkRender(){if(this.disposed||this.networkRenderTimer)return;this.networkRenderTimer=setTimeout(()=>{this.networkRenderTimer=null;if(!this.disposed)this.renderDiscovery();},250);}
-  queueNetworkStateRefresh(){if(this.disposed||this.external?.locked||this.networkStateTimer)return;this.networkStateTimer=setTimeout(async()=>{this.networkStateTimer=null;if(this.disposed||this.external?.locked)return;if(this.pendingMutations){this.queueNetworkStateRefresh();return;}try{const {state}=await this.db.get('gameplay','primary');if(!this.disposed&&!this.external?.locked&&!this.pendingMutations&&state?.mind?.id===this.state?.mind?.id&&(state.revision||0)>(this.state.revision||0)){this.state=state;this.renderState();}else if(this.pendingMutations)this.queueNetworkStateRefresh();}catch{}},1600);}
+  queueNetworkStateRefresh(){
+    if(this.disposed||this.external?.locked)return;
+    this.networkStateDirty=true;
+    if(this.networkStateTimer||this.networkStateReading)return;
+    this.networkStateTimer=setTimeout(async()=>{
+      this.networkStateTimer=null;if(this.disposed||this.external?.locked)return;
+      if(this.pendingMutations){this.queueNetworkStateRefresh();return;}
+      this.networkStateReading=true;this.networkStateDirty=false;
+      try{const {state}=await this.db.get('gameplay','primary');
+        if(!this.disposed&&!this.external?.locked&&!this.pendingMutations&&state?.mind?.id===this.state?.mind?.id&&(state.revision||0)>(this.state.revision||0)){
+          this.state=state;const start=performance.now();this.renderState();
+          const m=this.networkUiMetrics||(this.networkUiMetrics={updates:0,totalMs:0,maxMs:0});const ms=performance.now()-start;m.updates++;m.totalMs+=ms;m.maxMs=Math.max(m.maxMs,ms);
+        }else if(this.pendingMutations)this.networkStateDirty=true;
+      }catch{}finally{this.networkStateReading=false;if(this.networkStateDirty)this.queueNetworkStateRefresh();}
+    },this.state?.mind?.networkPilot?2500:1600);
+  }
   renderDiscovery() {
     const panel=document.querySelector('[data-agent-discovery]');
     if(!panel||!this.agentDiscovery)return;
@@ -368,7 +383,7 @@ export class MindlingApp extends EvolutionPreview {
     const label=active?(connected.length?`Connected · ${connected.length} Mindling${connected.length===1?'':'s'}`:discovery.state==='unavailable'?'Network unavailable':discovery.state==='ready'&&peers.length?'Minds discovered':discovery.state==='sleeping'?'Network resting':discovery.state==='idle'?'Awaiting network':'Discovering'):this.agentNetworkStatus.label;
     if(status&&status.textContent!==label)status.textContent=label;
     if(!active)return;
-    const learned=panel.querySelector('[data-network-learned]');if(learned)learned.textContent=(this.state?.mind?.memories||[]).filter(m=>m.exchangeOrigin).length+' learned memories';
+    const learned=panel.querySelector('[data-network-learned]');if(learned){const text=(this.state?.mind?.memories||[]).filter(m=>m.exchangeOrigin).length+' learned memories';if(learned.textContent!==text)learned.textContent=text;}
     const count=panel.querySelector('[data-discovery-count]'),notice=panel.querySelector('[data-discovery-empty]');
     const message=pilot&&!this.pilotAccess?'Authorize production pilot to discover peers':discovery.state==='unavailable'?(discovery.error||'Discovery unavailable · retrying automatically'):connected.length?(pilot?'Authenticated P2P · Redis '+(discovery.discoveryMode||'active'):'Mutual Q-DNA handshake verified'):peers.length?'Evaluating connection candidates':'Looking for other Agent Minds…';
     const shortLabel=connected.length+' connected';if(count.textContent!==shortLabel)count.textContent=shortLabel;
