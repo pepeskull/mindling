@@ -79,7 +79,24 @@ function parseCertificate(text) {
   return { manifest, pqKey, ecSignature, pqSignature };
 }
 
-export async function verifyQdnaCertificate(text, onProgress) {
+// Certificate verification is timeless for this immutable self-signed format.
+// Only exact public certificate bytes are cached, never a message verdict or authorization.
+const certificateCache=new Map();let cacheHits=0,cacheMisses=0;
+export const certificatePerformance=()=>({hits:cacheHits,misses:cacheMisses,entries:certificateCache.size});
+export async function verifyQdnaCertificate(text,onProgress){
+  if(typeof onProgress==='function'||typeof window==='undefined'||typeof text!=='string'||text.length>MAX_CERTIFICATE_BYTES)return verifyCertificate(text,onProgress);
+  let task=certificateCache.get(text);
+  if(task){cacheHits++;certificateCache.delete(text);certificateCache.set(text,task);}
+  else{
+    cacheMisses++;task=verifyCertificate(text);certificateCache.set(text,task);
+    const evict=()=>{if(certificateCache.get(text)===task)certificateCache.delete(text);};
+    task.then(result=>{if(!result.valid)evict();},evict);
+    while(certificateCache.size>64)certificateCache.delete(certificateCache.keys().next().value);
+  }
+  // Callers cannot mutate another caller's verified manifest.
+  return structuredClone(await task);
+}
+async function verifyCertificate(text, onProgress) {
   if (!globalThis.crypto?.subtle) throw Error('Web Crypto is unavailable in this browser context.');
   const { manifest, pqKey, ecSignature, pqSignature } = parseCertificate(text);
   const message = signedBytes(manifest);

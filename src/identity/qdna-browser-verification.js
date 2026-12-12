@@ -1,5 +1,6 @@
 // Loaded only by browser entrypoints, never the Vercel verifier import graph.
 import {verifyPostQuantum,installPublicVerification} from './qdna-crypto.js';
+import './qdna-browser-signing.js';
 let verifyWorker=null,workerUnavailable=false,requestId=0;
 const pendingVerifications=new Map();let workerChecks=0,localChecks=0;
 const verificationPerformance=()=>({workerActive:Boolean(verifyWorker),workerChecks,localChecks,pending:pendingVerifications.size});
